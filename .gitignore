@@ -1,0 +1,77 @@
+# =========================
+# Environment & Secrets
+# =========================
+.env
+.env.local
+.env.*.local
+*.key
+*.pem
+*.jks
+*.p12
+*.keystore
+key.properties
+google-services.json
+GoogleService-Info.plist
+
+# =========================
+# Dart & Flutter
+# =========================
+.dart_tool/
+.packages
+.pub-cache/
+.pub/
+build/
+.flutter-plugins
+.flutter-plugins-dependencies
+.metadata
+coverage/
+*.iml
+*.ipr
+*.iws
+# Keep pubspec.lock committed for reproducible app & server builds!
+!pubspec.lock
+
+# Dart Frog generated server build output
+backend/.dart_frog/
+
+# =========================
+# Android & iOS
+# =========================
+app/android/.gradle/
+app/android/gradlew
+app/android/gradlew.bat
+app/android/local.properties
+app/android/**/GeneratedPluginRegistrant.java
+*.apk
+*.aab
+*.ap_
+*.dex
+app/ios/Flutter/Generated.xcconfig
+app/ios/Flutter/flutter_export_environment.sh
+app/ios/Pods/
+app/ios/.symlinks/
+app/ios/Runner.xcworkspace/xcuserdata/
+*.mode1v3
+*.mode2v3
+*.pbxuser
+*.perspectivev3
+DerivedData/
+
+# =========================
+# Database Local Artifacts
+# =========================
+database/mysql_data/
+*.sql.bak
+*.dump
+
+# =========================
+# OS & IDEs
+# =========================
+.DS_Store
+Thumbs.db
+Desktop.ini
+.idea/
+.vscode/
+*.swp
+*.swo
+*~

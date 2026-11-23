@@ -1,0 +1,34 @@
+import 'dart:io';
+
+import 'package:dart_frog/dart_frog.dart';
+import 'package:senior_course_backend/middleware/auth_middleware.dart';
+import 'package:senior_course_backend/services/auth_service.dart';
+import 'package:senior_course_backend/services/course_service.dart';
+import 'package:senior_course_backend/utils/http_helpers.dart';
+
+Future<Response> onRequest(RequestContext context, String id) {
+  return handleApiErrors(() async {
+    final service = context.read<CourseService>();
+
+    switch (context.request.method) {
+      case HttpMethod.get:
+        final authUser = context.read<AuthUser?>();
+        final course = await service.getCourseById(id, userId: authUser?.id);
+        return jsonOk(course.toJson());
+
+      case HttpMethod.put:
+        requireVendorAdmin(context);
+        final body = await parseJsonBody(context.request);
+        final updated = await service.updateCourse(id, body);
+        return jsonOk(updated.toJson());
+
+      case HttpMethod.delete:
+        requireVendorAdmin(context);
+        final cancelled = await service.cancelCourse(id);
+        return jsonOk(cancelled.toJson());
+
+      default:
+        return jsonError(HttpStatus.methodNotAllowed, 'Method not allowed.');
+    }
+  });
+}

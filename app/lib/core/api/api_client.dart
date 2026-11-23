@@ -1,0 +1,240 @@
+import 'dart:convert';
+
+import 'package:http/http.dart' as http;
+import 'package:senior_course_app/core/config/app_config.dart';
+import 'package:senior_course_app/models/course.dart';
+import 'package:senior_course_app/models/enrollment.dart';
+import 'package:senior_course_app/models/user.dart';
+
+class ApiClientException implements Exception {
+  const ApiClientException(this.message, {this.statusCode});
+
+  final String message;
+  final int? statusCode;
+
+  @override
+  String toString() => message;
+}
+
+class AuthResponse {
+  const AuthResponse({
+    required this.token,
+    required this.user,
+  });
+
+  final String token;
+  final AppUser user;
+}
+
+class ApiClient {
+  ApiClient({
+    String? baseUrl,
+    http.Client? httpClient,
+  })  : _baseUrl = baseUrl ?? AppConfig.apiBaseUrl,
+        _http = httpClient ?? http.Client();
+
+  final String _baseUrl;
+  final http.Client _http;
+  String? _token;
+
+  void setToken(String? token) {
+    _token = token;
+  }
+
+  Map<String, String> _headers() => {
+        'Content-Type': 'application/json',
+        'Accept': 'application/json',
+        if (_token != null && _token!.isNotEmpty)
+          'Authorization': 'Bearer $_token',
+      };
+
+  Uri _uri(String path, [Map<String, String>? query]) {
+    return Uri.parse('$_baseUrl/api/v1$path').replace(queryParameters: query);
+  }
+
+  dynamic _decode(http.Response response) {
+    Map<String, dynamic>? body;
+    if (response.body.isNotEmpty) {
+      try {
+        final parsed = jsonDecode(utf8.decode(response.bodyBytes));
+        if (parsed is Map<String, dynamic>) {
+          body = parsed;
+        }
+      } catch (_) {}
+    }
+
+    if (response.statusCode >= 200 && response.statusCode < 300) {
+      return body?['data'];
+    }
+
+    final errorMsg =
+        body?['error'] as String? ?? '連線發生錯誤（狀態碼 ${response.statusCode}）';
+    throw ApiClientException(errorMsg, statusCode: response.statusCode);
+  }
+
+  Future<T> _safeCall<T>(Future<T> Function() fn) async {
+    try {
+      return await fn();
+    } on ApiClientException {
+      rethrow;
+    } catch (_) {
+      throw const ApiClientException(
+        '無法連線到課程伺服器，請確認網路與後端服務是否已啟動。',
+      );
+    }
+  }
+
+  Future<AuthResponse> devLogin({
+    required String role,
+    String? email,
+  }) {
+    return _safeCall(() async {
+      final res = await _http.post(
+        _uri('/auth/dev-login'),
+        headers: _headers(),
+        body: jsonEncode({
+          'role': role,
+          if (email != null) 'email': email,
+        }),
+      );
+      final data = _decode(res) as Map<String, dynamic>;
+      return AuthResponse(
+        token: data['token'] as String,
+        user: AppUser.fromJson(data['user'] as Map<String, dynamic>),
+      );
+    });
+  }
+
+  Future<AuthResponse> googleLogin(String idToken) {
+    return _safeCall(() async {
+      final res = await _http.post(
+        _uri('/auth/google'),
+        headers: _headers(),
+        body: jsonEncode({'idToken': idToken}),
+      );
+      final data = _decode(res) as Map<String, dynamic>;
+      return AuthResponse(
+        token: data['token'] as String,
+        user: AppUser.fromJson(data['user'] as Map<String, dynamic>),
+      );
+    });
+  }
+
+  Future<List<Course>> fetchCourses({
+    String? category,
+    bool includeAll = false,
+  }) {
+    return _safeCall(() async {
+      final query = <String, String>{};
+      if (category != null && category.isNotEmpty && category != '全部') {
+        query['category'] = category;
+      }
+      if (includeAll) {
+        query['includeAll'] = 'true';
+      }
+
+      final res = await _http.get(
+        _uri('/courses', query.isEmpty ? null : query),
+        headers: _headers(),
+      );
+      final list = _decode(res) as List<dynamic>;
+      return list
+          .map((e) => Course.fromJson(e as Map<String, dynamic>))
+          .toList();
+    });
+  }
+
+  Future<Course> fetchCourseDetail(String courseId) {
+    return _safeCall(() async {
+      final res = await _http.get(
+        _uri('/courses/$courseId'),
+        headers: _headers(),
+      );
+      final data = _decode(res) as Map<String, dynamic>;
+      return Course.fromJson(data);
+    });
+  }
+
+  Future<Course> createCourse(Map<String, dynamic> payload) {
+    return _safeCall(() async {
+      final res = await _http.post(
+        _uri('/courses'),
+        headers: _headers(),
+        body: jsonEncode(payload),
+      );
+      final data = _decode(res) as Map<String, dynamic>;
+      return Course.fromJson(data);
+    });
+  }
+
+  Future<Course> updateCourse(String courseId, Map<String, dynamic> payload) {
+    return _safeCall(() async {
+      final res = await _http.put(
+        _uri('/courses/$courseId'),
+        headers: _headers(),
+        body: jsonEncode(payload),
+      );
+      final data = _decode(res) as Map<String, dynamic>;
+      return Course.fromJson(data);
+    });
+  }
+
+  Future<Course> cancelCourse(String courseId) {
+    return _safeCall(() async {
+      final res = await _http.delete(
+        _uri('/courses/$courseId'),
+        headers: _headers(),
+      );
+      final data = _decode(res) as Map<String, dynamic>;
+      return Course.fromJson(data);
+    });
+  }
+
+  Future<Course> enroll(String courseId) {
+    return _safeCall(() async {
+      final res = await _http.post(
+        _uri('/courses/$courseId/enroll'),
+        headers: _headers(),
+      );
+      final data = _decode(res) as Map<String, dynamic>;
+      return Course.fromJson(data);
+    });
+  }
+
+  Future<Course> unenroll(String courseId) {
+    return _safeCall(() async {
+      final res = await _http.post(
+        _uri('/courses/$courseId/unenroll'),
+        headers: _headers(),
+      );
+      final data = _decode(res) as Map<String, dynamic>;
+      return Course.fromJson(data);
+    });
+  }
+
+  Future<List<UserEnrollment>> fetchMyEnrollments() {
+    return _safeCall(() async {
+      final res = await _http.get(
+        _uri('/me/enrollments'),
+        headers: _headers(),
+      );
+      final list = _decode(res) as List<dynamic>;
+      return list
+          .map((e) => UserEnrollment.fromJson(e as Map<String, dynamic>))
+          .toList();
+    });
+  }
+
+  Future<List<RosterEntry>> fetchCourseRoster(String courseId) {
+    return _safeCall(() async {
+      final res = await _http.get(
+        _uri('/courses/$courseId/roster'),
+        headers: _headers(),
+      );
+      final list = _decode(res) as List<dynamic>;
+      return list
+          .map((e) => RosterEntry.fromJson(e as Map<String, dynamic>))
+          .toList();
+    });
+  }
+}

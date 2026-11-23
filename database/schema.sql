@@ -1,0 +1,56 @@
+-- =========================================================
+-- Senior Course Platform MVP - MySQL 8.0 Schema
+-- All DATETIME/TIMESTAMP values are stored in UTC.
+-- =========================================================
+
+SET NAMES utf8mb4;
+SET time_zone = '+00:00';
+
+CREATE TABLE IF NOT EXISTS users (
+    id VARCHAR(36) PRIMARY KEY,
+    google_id VARCHAR(255) UNIQUE NULL,
+    email VARCHAR(255) NOT NULL UNIQUE,
+    display_name VARCHAR(100) NOT NULL,
+    avatar_url VARCHAR(500) NULL,
+    phone_number VARCHAR(30) NULL,
+    role ENUM('senior', 'vendor_admin') NOT NULL DEFAULT 'senior',
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS courses (
+    id VARCHAR(36) PRIMARY KEY,
+    title VARCHAR(150) NOT NULL,
+    description TEXT NOT NULL,
+    category VARCHAR(50) NOT NULL DEFAULT '生活保健',
+    instructor_name VARCHAR(100) NOT NULL,
+    cover_image_url VARCHAR(500) NULL,
+    location_or_link VARCHAR(255) NOT NULL,
+    is_online BOOLEAN NOT NULL DEFAULT FALSE,
+    start_time DATETIME NOT NULL,
+    end_time DATETIME NOT NULL,
+    capacity INT NOT NULL DEFAULT 20,
+    enrolled_count INT NOT NULL DEFAULT 0,
+    status ENUM('draft', 'published', 'cancelled') NOT NULL DEFAULT 'published',
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    CONSTRAINT chk_courses_capacity CHECK (capacity > 0),
+    CONSTRAINT chk_courses_enrolled_bounds CHECK (enrolled_count >= 0 AND enrolled_count <= capacity),
+    CONSTRAINT chk_courses_time_order CHECK (end_time > start_time),
+    INDEX idx_status_start_time (status, start_time),
+    INDEX idx_category_status (category, status)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS enrollments (
+    id VARCHAR(36) PRIMARY KEY,
+    user_id VARCHAR(36) NOT NULL,
+    course_id VARCHAR(36) NOT NULL,
+    status ENUM('confirmed', 'cancelled') NOT NULL DEFAULT 'confirmed',
+    enrolled_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    UNIQUE KEY uk_user_course (user_id, course_id),
+    INDEX idx_enroll_course_status (course_id, status),
+    INDEX idx_enroll_user_status (user_id, status),
+    CONSTRAINT fk_enroll_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
+    CONSTRAINT fk_enroll_course FOREIGN KEY (course_id) REFERENCES courses(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
