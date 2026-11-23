@@ -13,10 +13,10 @@ VENDOR_TOKEN=$(curl -fsS -X POST "${BASE_URL}/auth/dev-login" \
   -d '{"role":"vendor_admin"}' | python3 -c "import sys,json; print(json.load(sys.stdin)['data']['token'])")
 echo "Vendor token acquired."
 
-echo "==> 3. Dev login as senior"
+echo "==> 3. Dev login as user"
 SENIOR_TOKEN=$(curl -fsS -X POST "${BASE_URL}/auth/dev-login" \
   -H "Content-Type: application/json" \
-  -d '{"role":"senior"}' | python3 -c "import sys,json; print(json.load(sys.stdin)['data']['token'])")
+  -d '{"role":"user"}' | python3 -c "import sys,json; print(json.load(sys.stdin)['data']['token'])")
 echo "Senior token acquired."
 
 echo "==> 4. Vendor creates a smoke-test course"

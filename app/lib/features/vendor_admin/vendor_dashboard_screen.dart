@@ -132,7 +132,7 @@ class _VendorDashboardScreenState extends State<VendorDashboardScreen> {
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 6),
             child: OutlinedButton.icon(
-              onPressed: () => Navigator.of(context).pushNamed('/'),
+              onPressed: () => widget.auth.setViewingPublicAsAdmin(true),
               icon: const Icon(Icons.public_rounded),
               label: const Text('查看公開課程頁'),
             ),

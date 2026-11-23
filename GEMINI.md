@@ -31,7 +31,7 @@ This repository implements a lean MVP course platform for **senior citizens (樂
 ## 4. Backend Rules (Dart Frog)
 - **CORS**: Keep CORS headers and `OPTIONS` preflight handling active in root `_middleware.dart` so Flutter Web (`localhost:<random>`) can call Dart Frog (`localhost:8080`).
 - **Auth & Roles**:
-  - Both `/api/v1/auth/google` and `/api/v1/auth/dev-login` issue a signed JWT containing `sub` (user ID), `role` (`senior` | `vendor_admin`), and `email`.
+  - Both `/api/v1/auth/google` and `/api/v1/auth/dev-login` issue a signed JWT containing `sub` (user ID), `role` (`user` | `vendor_admin`), and `email`.
   - Vendor-only mutations (`POST/PUT/DELETE /api/v1/courses`) and roster access (`GET /api/v1/courses/:id/roster`) MUST enforce `role == 'vendor_admin'`.
   - Prefer `GET /api/v1/me/enrollments` for authenticated learners (`GET /api/v1/users/:userId/enrollments` is also allowed only for self or `vendor_admin`).
 - **Health Check**: Keep `GET /api/v1/health` running `SELECT 1` against MySQL for quick LAN troubleshooting.

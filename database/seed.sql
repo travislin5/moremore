@@ -8,9 +8,9 @@ SET time_zone = '+00:00';
 -- Users (1 Vendor Admin + 3 Senior Learners)
 INSERT IGNORE INTO users (id, google_id, email, display_name, avatar_url, phone_number, role) VALUES
 ('00000000-0000-4000-8000-000000000001', NULL, 'admin@seniorcourse.local', '樂齡學堂管理員', NULL, '02-2345-6789', 'vendor_admin'),
-('00000000-0000-4000-8000-000000000002', NULL, 'mei.lin@seniorcourse.local', '林美華', NULL, '0912-345-678', 'senior'),
-('00000000-0000-4000-8000-000000000003', NULL, 'da.chen@seniorcourse.local', '陳大明', NULL, '0922-111-222', 'senior'),
-('00000000-0000-4000-8000-000000000004', NULL, 'shu.wang@seniorcourse.local', '王淑芬', NULL, '0933-888-999', 'senior');
+('00000000-0000-4000-8000-000000000002', NULL, 'mei.lin@seniorcourse.local', '林美華', NULL, '0912-345-678', 'user'),
+('00000000-0000-4000-8000-000000000003', NULL, 'da.chen@seniorcourse.local', '陳大明', NULL, '0922-111-222', 'user'),
+('00000000-0000-4000-8000-000000000004', NULL, 'shu.wang@seniorcourse.local', '王淑芬', NULL, '0933-888-999', 'user');
 
 -- Courses (Times stored in UTC; e.g. 01:30 UTC = 09:30 Asia/Taipei)
 INSERT IGNORE INTO courses (

@@ -8,6 +8,13 @@ class AppConfig {
     defaultValue: '',
   );
 
+  /// Optional Google OAuth Client ID (on Web, can also be set via
+  /// `<meta name="google-signin-client_id" ...>` in `web/index.html`).
+  static const String googleClientId = String.fromEnvironment(
+    'GOOGLE_CLIENT_ID',
+    defaultValue: '',
+  );
+
   /// Resolves the backend URL safely across Web, Android Emulator, and iOS/macOS.
   /// For physical phones over Wi-Fi, pass `--dart-define=API_BASE_URL=http://<LAN_IP>:8080`.
   static String get apiBaseUrl {

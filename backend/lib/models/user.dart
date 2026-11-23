@@ -20,7 +20,7 @@ class User {
       displayName: row['display_name'] ?? '',
       avatarUrl: row['avatar_url'],
       phoneNumber: row['phone_number'],
-      role: row['role'] ?? 'senior',
+      role: row['role'] ?? 'user',
       createdAt:
           row['created_at'] != null ? parseUtcDateTime(row['created_at']!) : null,
     );

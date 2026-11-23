@@ -72,15 +72,15 @@ class AuthService {
     }
   }
 
-  /// 1-click development login by role (`senior` or `vendor_admin`) or email.
+  /// 1-click development login by role (`user` or `vendor_admin`) or email.
   Future<AuthResult> devLogin({
-    String role = 'senior',
+    String role = 'user',
     String? email,
   }) async {
-    if (role != 'senior' && role != 'vendor_admin') {
+    if (role != 'user' && role != 'vendor_admin') {
       throw const ApiException(
         HttpStatus.badRequest,
-        'role must be either "senior" or "vendor_admin".',
+        'role must be either "user" or "vendor_admin".',
       );
     }
 
@@ -152,6 +152,14 @@ class AuthService {
       );
     }
 
+    final emailVerified = payload['email_verified'];
+    if (emailVerified != true && emailVerified != 'true') {
+      throw const ApiException(
+        HttpStatus.unauthorized,
+        'Google 帳號的 Email 尚未完成驗證。',
+      );
+    }
+
     final googleId = payload['sub'] as String?;
     final email = (payload['email'] as String?)?.toLowerCase();
     final name = (payload['name'] as String?)?.trim();
@@ -163,6 +171,8 @@ class AuthService {
         'Incomplete Google account profile.',
       );
     }
+
+    final isAllowlistedAdmin = _env.adminEmails.contains(email);
 
     final existing = await _db.execute(
       '''
@@ -177,12 +187,16 @@ class AuthService {
     if (existing.rows.isNotEmpty) {
       final row = existing.rows.first.assoc();
       final userId = row['id']!;
+      final currentRole = row['role'] ?? 'user';
+      final nextRole = isAllowlistedAdmin ? 'vendor_admin' : currentRole;
+
       await _db.execute(
         '''
         UPDATE users
         SET google_id = :googleId,
             display_name = COALESCE(:displayName, display_name),
-            avatar_url = COALESCE(:avatarUrl, avatar_url)
+            avatar_url = COALESCE(:avatarUrl, avatar_url),
+            role = :role
         WHERE id = :id
         ''',
         {
@@ -190,6 +204,7 @@ class AuthService {
           'googleId': googleId,
           'displayName': (name != null && name.isNotEmpty) ? name : null,
           'avatarUrl': picture,
+          'role': nextRole,
         },
       );
       final refreshed = await _db.execute(
@@ -199,10 +214,11 @@ class AuthService {
       user = User.fromRow(refreshed.rows.first.assoc());
     } else {
       final userId = _uuid.v4();
+      final initialRole = isAllowlistedAdmin ? 'vendor_admin' : 'user';
       await _db.execute(
         '''
         INSERT INTO users (id, google_id, email, display_name, avatar_url, role)
-        VALUES (:id, :googleId, :email, :displayName, :avatarUrl, 'senior')
+        VALUES (:id, :googleId, :email, :displayName, :avatarUrl, :role)
         ''',
         {
           'id': userId,
@@ -212,6 +228,7 @@ class AuthService {
               ? name
               : email.split('@').first,
           'avatarUrl': picture,
+          'role': initialRole,
         },
       );
       final inserted = await _db.execute(

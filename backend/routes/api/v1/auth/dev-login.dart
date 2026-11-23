@@ -11,7 +11,7 @@ Future<Response> onRequest(RequestContext context) {
     }
 
     final body = await parseJsonBody(context.request);
-    final role = (body['role'] as String?)?.trim() ?? 'senior';
+    final role = (body['role'] as String?)?.trim() ?? 'user';
     final email = body['email'] as String?;
 
     final result = await context.read<AuthService>().devLogin(

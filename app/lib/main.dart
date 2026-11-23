@@ -60,6 +60,13 @@ class _PublicRouteGate extends StatelessWidget {
             body: Center(child: CircularProgressIndicator()),
           );
         }
+        // Logged-in admins land on the Admin Dashboard first unless they
+        // explicitly switch to viewing the public user-facing UI.
+        if (auth.isAuthenticated &&
+            (auth.user?.isVendorAdmin ?? false) &&
+            !auth.viewingPublicAsAdmin) {
+          return VendorDashboardScreen(auth: auth);
+        }
         return SeniorHomeShell(auth: auth);
       },
     );
@@ -83,6 +90,9 @@ class _AdminRouteGate extends StatelessWidget {
         }
         if (!auth.isAuthenticated || !(auth.user?.isVendorAdmin ?? false)) {
           return LoginScreen(auth: auth, adminOnly: true);
+        }
+        if (auth.viewingPublicAsAdmin) {
+          return SeniorHomeShell(auth: auth);
         }
         return VendorDashboardScreen(auth: auth);
       },

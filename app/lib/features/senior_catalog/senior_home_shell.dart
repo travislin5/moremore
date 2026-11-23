@@ -48,6 +48,15 @@ class _SeniorHomeShellState extends State<SeniorHomeShell> {
       appBar: AppBar(
         title: Text(_selectedIndex == 0 ? '探索課程' : '我的課程'),
         actions: [
+          if (user?.isVendorAdmin ?? false)
+            Padding(
+              padding: const EdgeInsets.only(right: 6),
+              child: TextButton.icon(
+                onPressed: () => widget.auth.setViewingPublicAsAdmin(false),
+                icon: const Icon(Icons.dashboard_rounded),
+                label: const Text('管理後台', style: TextStyle(fontSize: 18)),
+              ),
+            ),
           Padding(
             padding: const EdgeInsets.only(right: 12),
             child: user == null

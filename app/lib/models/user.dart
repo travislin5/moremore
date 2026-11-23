@@ -13,7 +13,7 @@ class AppUser {
       id: json['id'] as String? ?? '',
       email: json['email'] as String? ?? '',
       displayName: json['displayName'] as String? ?? '',
-      role: json['role'] as String? ?? 'senior',
+      role: json['role'] as String? ?? 'user',
       avatarUrl: json['avatarUrl'] as String?,
       phoneNumber: json['phoneNumber'] as String?,
     );

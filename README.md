@@ -105,7 +105,7 @@ Dev Laptop (macOS / Windows)                     Intel N100 Mini PC (Docker)
 | Method | Path | Auth | Description |
 | --- | --- | --- | --- |
 | `GET` | `/api/v1/health` | Public | Verify backend & MySQL connectivity |
-| `POST` | `/api/v1/auth/dev-login` | Public | 1-click dev login (`{"role": "senior" \| "vendor_admin"}`) |
+| `POST` | `/api/v1/auth/dev-login` | Public | 1-click dev login (`{"role": "user" \| "vendor_admin"}`) |
 | `POST` | `/api/v1/auth/google` | Public | Google ID token login |
 | `GET` | `/api/v1/courses` | Optional | List courses (`?category=...&includeAll=true`) |
 | `GET` | `/api/v1/courses/:id` | Optional | Course detail + quota + caller enrollment status |

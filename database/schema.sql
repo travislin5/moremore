@@ -13,7 +13,7 @@ CREATE TABLE IF NOT EXISTS users (
     display_name VARCHAR(100) NOT NULL,
     avatar_url VARCHAR(500) NULL,
     phone_number VARCHAR(30) NULL,
-    role ENUM('senior', 'vendor_admin') NOT NULL DEFAULT 'senior',
+    role ENUM('user', 'vendor_admin') NOT NULL DEFAULT 'user',
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

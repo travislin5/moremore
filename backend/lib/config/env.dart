@@ -12,6 +12,7 @@ class AppEnv {
     required this.dbSsl,
     required this.jwtSecret,
     required this.googleClientId,
+    required this.adminEmails,
   });
 
   factory AppEnv.load() {
@@ -26,18 +27,26 @@ class AppEnv {
       return value.trim();
     }
 
+    final rawAdmins = read('ADMIN_EMAILS', '');
+    final adminEmails = rawAdmins
+        .split(',')
+        .map((e) => e.trim().toLowerCase())
+        .where((e) => e.isNotEmpty)
+        .toSet();
+
     return AppEnv._(
       dbHost: read('DB_HOST', '127.0.0.1'),
       dbPort: int.tryParse(read('DB_PORT', '3306')) ?? 3306,
       dbName: read('DB_NAME', 'senior_course_platform'),
       dbUser: read('DB_USER', 'course_app'),
       dbPassword: read('DB_PASSWORD', ''),
-      dbSsl: read('DB_SSL', 'false').toLowerCase() == 'true',
+      dbSsl: read('DB_SSL', 'true').toLowerCase() == 'true',
       jwtSecret: read(
         'JWT_SECRET',
         'dev_only_insecure_secret_change_me_in_env',
       ),
       googleClientId: read('GOOGLE_CLIENT_ID', ''),
+      adminEmails: adminEmails,
     );
   }
 
@@ -49,4 +58,5 @@ class AppEnv {
   final bool dbSsl;
   final String jwtSecret;
   final String googleClientId;
+  final Set<String> adminEmails;
 }

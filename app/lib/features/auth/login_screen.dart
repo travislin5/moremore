@@ -1,7 +1,12 @@
+import 'dart:async';
+
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:senior_course_app/core/auth/auth_controller.dart';
+import 'package:senior_course_app/core/auth/google_sign_in_service.dart';
 import 'package:senior_course_app/core/config/app_config.dart';
 import 'package:senior_course_app/core/theme/senior_theme.dart';
+import 'package:senior_course_app/features/auth/google_button.dart';
 
 class LoginScreen extends StatefulWidget {
   const LoginScreen({
@@ -23,7 +28,53 @@ class LoginScreen extends StatefulWidget {
 
 class _LoginScreenState extends State<LoginScreen> {
   bool _loading = false;
+  bool _googleReady = false;
+  String? _googleInitError;
   String? _error;
+
+  StreamSubscription<String>? _tokenSub;
+  StreamSubscription<String>? _errorSub;
+
+  @override
+  void initState() {
+    super.initState();
+    _initGoogleSignIn();
+  }
+
+  Future<void> _initGoogleSignIn() async {
+    final google = GoogleSignInService.instance;
+    _tokenSub = google.idTokens.listen(_handleGoogleIdToken);
+    _errorSub = google.errors.listen((msg) {
+      if (mounted) {
+        setState(() {
+          _loading = false;
+          _error = msg;
+        });
+      }
+    });
+
+    try {
+      await google.ensureInitialized();
+      if (mounted) {
+        setState(() => _googleReady = true);
+      }
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          _googleReady = false;
+          _googleInitError =
+              'Google 登入尚未設定完成（請確認已填入 GOOGLE_CLIENT_ID）。';
+        });
+      }
+    }
+  }
+
+  @override
+  void dispose() {
+    _tokenSub?.cancel();
+    _errorSub?.cancel();
+    super.dispose();
+  }
 
   void _completeIfModal() {
     if (widget.isModal && mounted) {
@@ -31,13 +82,25 @@ class _LoginScreenState extends State<LoginScreen> {
     }
   }
 
-  Future<void> _handleDevLogin(String role) async {
+  Future<void> _handleGoogleIdToken(String idToken) async {
+    if (_loading) return;
     setState(() {
       _loading = true;
       _error = null;
     });
     try {
-      await widget.auth.devLogin(role: role);
+      await widget.auth.googleLogin(idToken);
+      if (widget.adminOnly && !(widget.auth.user?.isVendorAdmin ?? false)) {
+        final email = widget.auth.user?.email ?? '';
+        await widget.auth.logout();
+        if (mounted) {
+          setState(() {
+            _error =
+                '此 Google 帳號（$email）尚未開通管理員權限。\n請將該 Email 加入 backend/.env 的 ADMIN_EMAILS 後重啟後端。';
+          });
+        }
+        return;
+      }
       _completeIfModal();
     } catch (e) {
       if (mounted) {
@@ -50,53 +113,30 @@ class _LoginScreenState extends State<LoginScreen> {
     }
   }
 
-  Future<void> _showGoogleTokenDialog() async {
-    final controller = TextEditingController();
-    final token = await showDialog<String>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('使用 Google 帳號登入'),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const Text(
-              '本機 MVP 模式可直接貼上 Google ID Token 測試驗證流程，或使用下方「快速體驗」一鍵登入。',
-            ),
-            const SizedBox(height: 16),
-            TextField(
-              controller: controller,
-              decoration: const InputDecoration(
-                labelText: 'Google ID Token',
-                hintText: 'eyJhbGciOi...',
-              ),
-              minLines: 2,
-              maxLines: 4,
-            ),
-          ],
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(),
-            child: const Text('取消', style: TextStyle(fontSize: 18)),
-          ),
-          ElevatedButton(
-            onPressed: () => Navigator.of(ctx).pop(controller.text.trim()),
-            child: const Text('驗證登入'),
-          ),
-        ],
-      ),
-    );
-    controller.dispose();
-
-    if (token == null || token.isEmpty) return;
-
+  Future<void> _handleMobileGoogleTap() async {
     setState(() {
       _loading = true;
       _error = null;
     });
     try {
-      await widget.auth.googleLogin(token);
+      await GoogleSignInService.instance.authenticate();
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          _loading = false;
+          _error = 'Google 登入已取消或發生錯誤：$e';
+        });
+      }
+    }
+  }
+
+  Future<void> _handleDevLogin(String role) async {
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
+    try {
+      await widget.auth.devLogin(role: role);
       _completeIfModal();
     } catch (e) {
       if (mounted) {
@@ -153,8 +193,8 @@ class _LoginScreenState extends State<LoginScreen> {
                       Text(
                         widget.promptMessage ??
                             (widget.adminOnly
-                                ? '請以管理員帳號登入以管理課程與報名名單'
-                                : '登入後即可一鍵報名與查看我的課程'),
+                                ? '請使用授權的管理員 Google 帳號登入'
+                                : '使用 Google 帳號快速登入或註冊，即可報名課程'),
                         textAlign: TextAlign.center,
                         style: textTheme.bodyMedium,
                       ),
@@ -169,7 +209,7 @@ class _LoginScreenState extends State<LoginScreen> {
                           child: Text(
                             _error!,
                             style: const TextStyle(
-                              fontSize: 18,
+                              fontSize: 17,
                               color: SeniorTheme.dangerFg,
                               fontWeight: FontWeight.w600,
                             ),
@@ -177,42 +217,85 @@ class _LoginScreenState extends State<LoginScreen> {
                         ),
                         const SizedBox(height: 20),
                       ],
-                      if (widget.adminOnly) ...[
-                        ElevatedButton.icon(
+                      if (_googleReady)
+                        GoogleSignInButton(
+                          disabled: _loading,
+                          onMobilePressed: _handleMobileGoogleTap,
+                        )
+                      else if (_googleInitError != null)
+                        Container(
+                          padding: const EdgeInsets.all(12),
+                          decoration: BoxDecoration(
+                            color: SeniorTheme.enrolledBg,
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                          child: Text(
+                            _googleInitError!,
+                            textAlign: TextAlign.center,
+                            style: const TextStyle(
+                              fontSize: 16,
+                              color: SeniorTheme.enrolledFg,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        )
+                      else
+                        const Center(
+                          child: Padding(
+                            padding: EdgeInsets.symmetric(vertical: 12),
+                            child: CircularProgressIndicator(),
+                          ),
+                        ),
+                      if (kDebugMode) ...[
+                        const SizedBox(height: 24),
+                        const Row(
+                          children: [
+                            Expanded(child: Divider()),
+                            Padding(
+                              padding: EdgeInsets.symmetric(horizontal: 12),
+                              child: Text(
+                                '本機開發快速測試',
+                                style: TextStyle(
+                                  fontSize: 15,
+                                  color: SeniorTheme.inkSecondary,
+                                ),
+                              ),
+                            ),
+                            Expanded(child: Divider()),
+                          ],
+                        ),
+                        const SizedBox(height: 16),
+                        OutlinedButton.icon(
                           onPressed: _loading
                               ? null
-                              : () => _handleDevLogin('vendor_admin'),
-                          icon: const Icon(Icons.login_rounded, size: 28),
-                          label: const Text('管理員一鍵登入（開發模式）'),
+                              : () => _handleDevLogin(
+                                    widget.adminOnly ? 'vendor_admin' : 'user',
+                                  ),
+                          icon: const Icon(Icons.bolt_rounded, size: 26),
+                          label: Text(
+                            widget.adminOnly ? '管理員一鍵開發登入' : '長輩學員一鍵開發登入',
+                          ),
                         ),
+                      ],
+                      if (widget.adminOnly) ...[
                         const SizedBox(height: 14),
-                        OutlinedButton.icon(
+                        TextButton.icon(
                           onPressed: _loading
                               ? null
                               : () => Navigator.of(context)
                                   .pushReplacementNamed('/'),
-                          icon: const Icon(Icons.arrow_back_rounded, size: 26),
-                          label: const Text('返回公開課程頁面'),
-                        ),
-                      ] else ...[
-                        ElevatedButton.icon(
-                          onPressed:
-                              _loading ? null : () => _handleDevLogin('senior'),
-                          icon: const Icon(Icons.login_rounded, size: 28),
-                          label: const Text('長輩學員一鍵體驗登入'),
-                        ),
-                        const SizedBox(height: 14),
-                        OutlinedButton.icon(
-                          onPressed: _loading ? null : _showGoogleTokenDialog,
-                          icon: const Icon(Icons.g_mobiledata_rounded, size: 32),
-                          label: const Text('使用 Google 帳號登入'),
+                          icon: const Icon(Icons.arrow_back_rounded),
+                          label: const Text(
+                            '返回公開課程頁面',
+                            style: TextStyle(fontSize: 17),
+                          ),
                         ),
                       ],
                       if (_loading) ...[
                         const SizedBox(height: 20),
                         const Center(child: CircularProgressIndicator()),
                       ],
-                      const SizedBox(height: 24),
+                      const SizedBox(height: 20),
                       Text(
                         '伺服器：${AppConfig.apiBaseUrl}',
                         textAlign: TextAlign.center,
