@@ -1,18 +1,19 @@
 import 'package:flutter/material.dart';
-import 'package:senior_course_app/core/api/api_client.dart';
+import 'package:senior_course_app/core/auth/auth_controller.dart';
 import 'package:senior_course_app/core/theme/senior_theme.dart';
 import 'package:senior_course_app/core/utils/date_formatters.dart';
+import 'package:senior_course_app/features/auth/login_screen.dart';
 import 'package:senior_course_app/models/course.dart';
 
 class SeniorCourseDetailScreen extends StatefulWidget {
   const SeniorCourseDetailScreen({
-    required this.api,
+    required this.auth,
     required this.courseId,
     this.initialCourse,
     super.key,
   });
 
-  final ApiClient api;
+  final AuthController auth;
   final String courseId;
   final Course? initialCourse;
 
@@ -41,7 +42,7 @@ class _SeniorCourseDetailScreenState extends State<SeniorCourseDetailScreen> {
       _error = null;
     });
     try {
-      final latest = await widget.api.fetchCourseDetail(widget.courseId);
+      final latest = await widget.auth.api.fetchCourseDetail(widget.courseId);
       if (mounted) {
         setState(() => _course = latest);
       }
@@ -56,11 +57,29 @@ class _SeniorCourseDetailScreenState extends State<SeniorCourseDetailScreen> {
     }
   }
 
-  /// 1-Tap Enrollment -> instant celebratory checkmark modal.
+  /// 1-Tap Enrollment -> prompts login if guest, then instant checkmark modal.
   Future<void> _handleEnroll() async {
+    if (!widget.auth.isAuthenticated) {
+      final loggedIn = await Navigator.of(context).push<bool>(
+        MaterialPageRoute(
+          builder: (_) => LoginScreen(
+            auth: widget.auth,
+            isModal: true,
+            promptMessage: '請先登入帳號，登入後將立即為您完成報名！',
+          ),
+        ),
+      );
+      if (loggedIn != true || !mounted) return;
+      _didMutate = true;
+      await _refresh();
+      if (_course?.isEnrolled == true) {
+        return;
+      }
+    }
+
     setState(() => _submitting = true);
     try {
-      final updated = await widget.api.enroll(widget.courseId);
+      final updated = await widget.auth.api.enroll(widget.courseId);
       _didMutate = true;
       if (!mounted) return;
       setState(() => _course = updated);
@@ -159,7 +178,7 @@ class _SeniorCourseDetailScreenState extends State<SeniorCourseDetailScreen> {
 
     setState(() => _submitting = true);
     try {
-      final updated = await widget.api.unenroll(widget.courseId);
+      final updated = await widget.auth.api.unenroll(widget.courseId);
       _didMutate = true;
       if (!mounted) return;
       setState(() => _course = updated);

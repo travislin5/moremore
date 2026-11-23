@@ -1,20 +1,22 @@
 import 'package:flutter/material.dart';
-import 'package:senior_course_app/core/api/api_client.dart';
+import 'package:senior_course_app/core/auth/auth_controller.dart';
 import 'package:senior_course_app/core/theme/senior_theme.dart';
 import 'package:senior_course_app/core/utils/date_formatters.dart';
 import 'package:senior_course_app/models/enrollment.dart';
 
 class SeniorScheduleScreen extends StatefulWidget {
   const SeniorScheduleScreen({
-    required this.api,
+    required this.auth,
     required this.refreshSignal,
     required this.onEnrollmentChanged,
+    required this.onRequestLogin,
     super.key,
   });
 
-  final ApiClient api;
+  final AuthController auth;
   final int refreshSignal;
   final VoidCallback onEnrollmentChanged;
+  final VoidCallback onRequestLogin;
 
   @override
   State<SeniorScheduleScreen> createState() => _SeniorScheduleScreenState();
@@ -22,7 +24,7 @@ class SeniorScheduleScreen extends StatefulWidget {
 
 class _SeniorScheduleScreenState extends State<SeniorScheduleScreen> {
   List<UserEnrollment> _items = [];
-  bool _loading = true;
+  bool _loading = false;
   String? _error;
 
   @override
@@ -40,12 +42,21 @@ class _SeniorScheduleScreenState extends State<SeniorScheduleScreen> {
   }
 
   Future<void> _load() async {
+    if (!widget.auth.isAuthenticated) {
+      setState(() {
+        _items = [];
+        _loading = false;
+        _error = null;
+      });
+      return;
+    }
+
     setState(() {
       _loading = true;
       _error = null;
     });
     try {
-      final list = await widget.api.fetchMyEnrollments();
+      final list = await widget.auth.api.fetchMyEnrollments();
       if (mounted) {
         setState(() => _items = list);
       }
@@ -91,7 +102,7 @@ class _SeniorScheduleScreenState extends State<SeniorScheduleScreen> {
     if (confirmed != true) return;
 
     try {
-      await widget.api.unenroll(item.course.id);
+      await widget.auth.api.unenroll(item.course.id);
       widget.onEnrollmentChanged();
       await _load();
       if (mounted) {
@@ -115,6 +126,49 @@ class _SeniorScheduleScreenState extends State<SeniorScheduleScreen> {
 
   @override
   Widget build(BuildContext context) {
+    if (!widget.auth.isAuthenticated) {
+      return Center(
+        child: Padding(
+          padding: const EdgeInsets.all(28),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Icon(
+                Icons.person_pin_circle_rounded,
+                size: 72,
+                color: SeniorTheme.primary,
+              ),
+              const SizedBox(height: 16),
+              const Text(
+                '登入後即可查看您報名的課程',
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  fontSize: 24,
+                  fontWeight: FontWeight.w800,
+                  color: SeniorTheme.ink,
+                ),
+              ),
+              const SizedBox(height: 10),
+              const Text(
+                '您也可以先到「探索課程」免費瀏覽所有社區課程喔！',
+                textAlign: TextAlign.center,
+                style: TextStyle(fontSize: 19, height: 1.5),
+              ),
+              const SizedBox(height: 24),
+              SizedBox(
+                width: double.infinity,
+                child: ElevatedButton.icon(
+                  onPressed: widget.onRequestLogin,
+                  icon: const Icon(Icons.login_rounded, size: 28),
+                  label: const Text('前往登入'),
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+
     if (_loading && _items.isEmpty) {
       return const Center(child: CircularProgressIndicator());
     }

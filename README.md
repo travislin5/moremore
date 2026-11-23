@@ -81,12 +81,13 @@ Dev Laptop (macOS / Windows)                     Intel N100 Mini PC (Docker)
    flutter create . --platforms=ios,android,web --org com.seniorcourse
    flutter pub get
    ```
-2. **Run Vendor Admin Portal (Chrome Web)**:
+2. **Run on Chrome Web (Public Senior Catalog `/` & Vendor Admin `/#/admin`)**:
    ```bash
    flutter run -d chrome
    ```
    - Uses `http://localhost:8080` by default.
-   - Tip: Click **「預覽長輩畫面」** in the top bar of the Vendor Dashboard to test the Senior Mobile UX right inside Chrome!
+   - Public Senior Catalog (no login required): `http://localhost:<port>/`
+   - Vendor Admin Portal: `http://localhost:<port>/#/admin`
 3. **Run Senior Learner App (Android Emulator / iOS Simulator / Physical Phone)**:
    - **Android Emulator** (automatically defaults to `http://10.0.2.2:8080`):
      ```bash

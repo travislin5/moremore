@@ -132,9 +132,9 @@ class _VendorDashboardScreenState extends State<VendorDashboardScreen> {
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 6),
             child: OutlinedButton.icon(
-              onPressed: () => widget.auth.setSeniorPreviewOnWeb(true),
-              icon: const Icon(Icons.phone_iphone_rounded),
-              label: const Text('預覽長輩畫面'),
+              onPressed: () => Navigator.of(context).pushNamed('/'),
+              icon: const Icon(Icons.public_rounded),
+              label: const Text('查看公開課程頁'),
             ),
           ),
           Padding(

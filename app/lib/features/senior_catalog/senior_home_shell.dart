@@ -1,7 +1,7 @@
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:senior_course_app/core/auth/auth_controller.dart';
 import 'package:senior_course_app/core/theme/senior_theme.dart';
+import 'package:senior_course_app/features/auth/login_screen.dart';
 import 'package:senior_course_app/features/senior_catalog/senior_catalog_screen.dart';
 import 'package:senior_course_app/features/senior_schedule/senior_schedule_screen.dart';
 
@@ -25,68 +25,93 @@ class _SeniorHomeShellState extends State<SeniorHomeShell> {
     setState(() => _refreshSignal++);
   }
 
+  Future<void> _openLogin({String? promptMessage}) async {
+    final loggedIn = await Navigator.of(context).push<bool>(
+      MaterialPageRoute(
+        builder: (_) => LoginScreen(
+          auth: widget.auth,
+          isModal: true,
+          promptMessage: promptMessage,
+        ),
+      ),
+    );
+    if (loggedIn == true) {
+      _triggerRefresh();
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final user = widget.auth.user;
 
-    final bodyContent = IndexedStack(
-      index: _selectedIndex,
-      children: [
-        SeniorCatalogScreen(
-          api: widget.auth.api,
-          refreshSignal: _refreshSignal,
-          onEnrollmentChanged: _triggerRefresh,
-        ),
-        SeniorScheduleScreen(
-          api: widget.auth.api,
-          refreshSignal: _refreshSignal,
-          onEnrollmentChanged: _triggerRefresh,
-        ),
-      ],
-    );
-
-    final scaffold = Scaffold(
+    return Scaffold(
       appBar: AppBar(
         title: Text(_selectedIndex == 0 ? '探索課程' : '我的課程'),
         actions: [
-          if (kIsWeb && (user?.isVendorAdmin ?? false))
-            Padding(
-              padding: const EdgeInsets.only(right: 8),
-              child: TextButton.icon(
-                onPressed: () => widget.auth.setSeniorPreviewOnWeb(false),
-                icon: const Icon(Icons.dashboard_rounded),
-                label: const Text('返回後台', style: TextStyle(fontSize: 18)),
-              ),
-            ),
           Padding(
             padding: const EdgeInsets.only(right: 12),
-            child: TextButton.icon(
-              onPressed: () => widget.auth.logout(),
-              icon: const Icon(Icons.logout_rounded),
-              label: const Text('登出', style: TextStyle(fontSize: 18)),
-            ),
+            child: user == null
+                ? TextButton.icon(
+                    onPressed: () => _openLogin(),
+                    icon: const Icon(Icons.login_rounded),
+                    label: const Text('登入', style: TextStyle(fontSize: 18)),
+                  )
+                : TextButton.icon(
+                    onPressed: () async {
+                      await widget.auth.logout();
+                      _triggerRefresh();
+                    },
+                    icon: const Icon(Icons.logout_rounded),
+                    label: const Text('登出', style: TextStyle(fontSize: 18)),
+                  ),
           ),
         ],
       ),
-      body: Column(
-        children: [
-          if (user != null)
-            Container(
-              width: double.infinity,
-              color: SeniorTheme.surface,
-              padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 10),
-              child: Text(
-                '您好，${user.displayName}！歡迎來上課',
-                style: const TextStyle(
-                  fontSize: 18,
-                  fontWeight: FontWeight.w600,
-                  color: SeniorTheme.primaryDark,
+      body: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 720),
+          child: Column(
+            children: [
+              Container(
+                width: double.infinity,
+                color: SeniorTheme.surface,
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 20, vertical: 10),
+                child: Text(
+                  user != null
+                      ? '您好，${user.displayName}！歡迎來上課'
+                      : '歡迎來到樂齡學堂！可直接瀏覽課程，報名時再登入即可',
+                  style: const TextStyle(
+                    fontSize: 18,
+                    fontWeight: FontWeight.w600,
+                    color: SeniorTheme.primaryDark,
+                  ),
                 ),
               ),
-            ),
-          const Divider(height: 1, color: SeniorTheme.border),
-          Expanded(child: bodyContent),
-        ],
+              const Divider(height: 1, color: SeniorTheme.border),
+              Expanded(
+                child: IndexedStack(
+                  index: _selectedIndex,
+                  children: [
+                    SeniorCatalogScreen(
+                      auth: widget.auth,
+                      refreshSignal: _refreshSignal,
+                      onEnrollmentChanged: _triggerRefresh,
+                    ),
+                    SeniorScheduleScreen(
+                      auth: widget.auth,
+                      refreshSignal: _refreshSignal,
+                      onEnrollmentChanged: _triggerRefresh,
+                      onRequestLogin: () => _openLogin(
+                        promptMessage: '登入後即可查看您已報名的課程',
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
       ),
       bottomNavigationBar: NavigationBar(
         selectedIndex: _selectedIndex,
@@ -108,19 +133,5 @@ class _SeniorHomeShellState extends State<SeniorHomeShell> {
         ],
       ),
     );
-
-    // On Web preview, constrain to a comfortable mobile width so testing feels realistic.
-    if (kIsWeb) {
-      return Container(
-        color: const Color(0xFFE5E7EB),
-        alignment: Alignment.center,
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 480),
-          child: scaffold,
-        ),
-      );
-    }
-
-    return scaffold;
   }
 }

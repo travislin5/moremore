@@ -1,4 +1,3 @@
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:senior_course_app/core/auth/auth_controller.dart';
 import 'package:senior_course_app/core/config/app_config.dart';
@@ -7,10 +6,16 @@ import 'package:senior_course_app/core/theme/senior_theme.dart';
 class LoginScreen extends StatefulWidget {
   const LoginScreen({
     required this.auth,
+    this.isModal = false,
+    this.adminOnly = false,
+    this.promptMessage,
     super.key,
   });
 
   final AuthController auth;
+  final bool isModal;
+  final bool adminOnly;
+  final String? promptMessage;
 
   @override
   State<LoginScreen> createState() => _LoginScreenState();
@@ -20,6 +25,12 @@ class _LoginScreenState extends State<LoginScreen> {
   bool _loading = false;
   String? _error;
 
+  void _completeIfModal() {
+    if (widget.isModal && mounted) {
+      Navigator.of(context).pop(true);
+    }
+  }
+
   Future<void> _handleDevLogin(String role) async {
     setState(() {
       _loading = true;
@@ -27,9 +38,7 @@ class _LoginScreenState extends State<LoginScreen> {
     });
     try {
       await widget.auth.devLogin(role: role);
-      if (kIsWeb && role == 'senior') {
-        widget.auth.setSeniorPreviewOnWeb(true);
-      }
+      _completeIfModal();
     } catch (e) {
       if (mounted) {
         setState(() => _error = e.toString());
@@ -88,6 +97,7 @@ class _LoginScreenState extends State<LoginScreen> {
     });
     try {
       await widget.auth.googleLogin(token);
+      _completeIfModal();
     } catch (e) {
       if (mounted) {
         setState(() => _error = e.toString());
@@ -104,6 +114,15 @@ class _LoginScreenState extends State<LoginScreen> {
     final textTheme = Theme.of(context).textTheme;
 
     return Scaffold(
+      appBar: widget.isModal
+          ? AppBar(
+              title: const Text('登入帳號'),
+              leading: IconButton(
+                icon: const Icon(Icons.close_rounded, size: 30),
+                onPressed: () => Navigator.of(context).pop(false),
+              ),
+            )
+          : null,
       body: SafeArea(
         child: Center(
           child: SingleChildScrollView(
@@ -117,20 +136,25 @@ class _LoginScreenState extends State<LoginScreen> {
                     mainAxisSize: MainAxisSize.min,
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      const Icon(
-                        Icons.school_rounded,
+                      Icon(
+                        widget.adminOnly
+                            ? Icons.admin_panel_settings_rounded
+                            : Icons.school_rounded,
                         size: 64,
                         color: SeniorTheme.primary,
                       ),
                       const SizedBox(height: 16),
                       Text(
-                        '樂齡學堂',
+                        widget.adminOnly ? '樂齡學堂 管理後台' : '樂齡學堂',
                         textAlign: TextAlign.center,
                         style: textTheme.headlineLarge,
                       ),
                       const SizedBox(height: 8),
                       Text(
-                        kIsWeb ? '課程管理與長輩報名平台' : '簡單輕鬆，一鍵報名社區好課程',
+                        widget.promptMessage ??
+                            (widget.adminOnly
+                                ? '請以管理員帳號登入以管理課程與報名名單'
+                                : '登入後即可一鍵報名與查看我的課程'),
                         textAlign: TextAlign.center,
                         style: textTheme.bodyMedium,
                       ),
@@ -153,19 +177,22 @@ class _LoginScreenState extends State<LoginScreen> {
                         ),
                         const SizedBox(height: 20),
                       ],
-                      if (kIsWeb) ...[
+                      if (widget.adminOnly) ...[
                         ElevatedButton.icon(
-                          onPressed:
-                              _loading ? null : () => _handleDevLogin('vendor_admin'),
-                          icon: const Icon(Icons.admin_panel_settings, size: 28),
-                          label: const Text('管理員一鍵登入（課程後台）'),
+                          onPressed: _loading
+                              ? null
+                              : () => _handleDevLogin('vendor_admin'),
+                          icon: const Icon(Icons.login_rounded, size: 28),
+                          label: const Text('管理員一鍵登入（開發模式）'),
                         ),
                         const SizedBox(height: 14),
                         OutlinedButton.icon(
-                          onPressed:
-                              _loading ? null : () => _handleDevLogin('senior'),
-                          icon: const Icon(Icons.person_rounded, size: 28),
-                          label: const Text('長輩學員快速體驗'),
+                          onPressed: _loading
+                              ? null
+                              : () => Navigator.of(context)
+                                  .pushReplacementNamed('/'),
+                          icon: const Icon(Icons.arrow_back_rounded, size: 26),
+                          label: const Text('返回公開課程頁面'),
                         ),
                       ] else ...[
                         ElevatedButton.icon(

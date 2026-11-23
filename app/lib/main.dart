@@ -1,4 +1,3 @@
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:senior_course_app/core/api/api_client.dart';
 import 'package:senior_course_app/core/auth/auth_controller.dart';
@@ -27,30 +26,66 @@ class SeniorCourseApp extends StatelessWidget {
       title: '樂齡學堂',
       debugShowCheckedModeBanner: false,
       theme: SeniorTheme.build(),
-      home: ListenableBuilder(
-        listenable: auth,
-        builder: (context, _) {
-          if (!auth.isInitialized) {
-            return const Scaffold(
-              body: Center(child: CircularProgressIndicator()),
-            );
-          }
+      onGenerateRoute: (settings) {
+        final name = settings.name ?? '/';
 
-          if (!auth.isAuthenticated) {
-            return LoginScreen(auth: auth);
-          }
+        if (name == '/admin' || name.startsWith('/admin/')) {
+          return MaterialPageRoute<void>(
+            settings: settings,
+            builder: (_) => _AdminRouteGate(auth: auth),
+          );
+        }
 
-          final user = auth.user!;
-          // Adaptive entrypoint:
-          // - Web defaults to Vendor Admin (if vendor_admin) with Senior preview toggle
-          // - Mobile defaults to Senior Learner experience
-          if (kIsWeb && user.isVendorAdmin && !auth.isSeniorPreviewOnWeb) {
-            return VendorDashboardScreen(auth: auth);
-          }
+        return MaterialPageRoute<void>(
+          settings: settings,
+          builder: (_) => _PublicRouteGate(auth: auth),
+        );
+      },
+    );
+  }
+}
 
-          return SeniorHomeShell(auth: auth);
-        },
-      ),
+class _PublicRouteGate extends StatelessWidget {
+  const _PublicRouteGate({required this.auth});
+
+  final AuthController auth;
+
+  @override
+  Widget build(BuildContext context) {
+    return ListenableBuilder(
+      listenable: auth,
+      builder: (context, _) {
+        if (!auth.isInitialized) {
+          return const Scaffold(
+            body: Center(child: CircularProgressIndicator()),
+          );
+        }
+        return SeniorHomeShell(auth: auth);
+      },
+    );
+  }
+}
+
+class _AdminRouteGate extends StatelessWidget {
+  const _AdminRouteGate({required this.auth});
+
+  final AuthController auth;
+
+  @override
+  Widget build(BuildContext context) {
+    return ListenableBuilder(
+      listenable: auth,
+      builder: (context, _) {
+        if (!auth.isInitialized) {
+          return const Scaffold(
+            body: Center(child: CircularProgressIndicator()),
+          );
+        }
+        if (!auth.isAuthenticated || !(auth.user?.isVendorAdmin ?? false)) {
+          return LoginScreen(auth: auth, adminOnly: true);
+        }
+        return VendorDashboardScreen(auth: auth);
+      },
     );
   }
 }

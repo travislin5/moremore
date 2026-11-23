@@ -12,7 +12,7 @@ This repository implements a lean MVP course platform for **senior citizens (樂
 ## 2. Repository Structure
 - `database/` — N100 MySQL 8.0 Docker Compose, `schema.sql`, and Traditional Chinese `seed.sql`.
 - `backend/` — Dart Frog REST API (`/api/v1/*`) using `mysql_client` and JWT auth.
-- `app/` — Flutter app (Material 3) with adaptive entrypoint (`kIsWeb` -> Vendor Admin, mobile -> Senior Learner, plus Web preview toggle for Senior UI).
+- `app/` — Flutter app (Material 3) serving Seniors on `/` (Mobile & Web, guest-browsing first) and Vendor Admin on `/#/admin` (Web).
 
 ---
 
@@ -47,6 +47,7 @@ All UI copy for the Senior Learner experience is in **Traditional Chinese (繁�
 - **Contrast**: High-contrast foreground/background pairs (target WCAG AA/AAA). Never rely solely on color or emoji dots (`🟢/🟡/⚪`)—always pair icons with explicit text labels (e.g., 「尚餘 5 個名額」、「您已報名」、「已額滿」).
 - **System Font Scale Resilience**: Seniors commonly enable 150–200% OS font scaling. Avoid fixed-height containers around text; use `Flexible`, `Expanded`, `Wrap`, and scrollable layouts to prevent `RenderFlex` overflow.
 - **Interaction Safety**:
+  - **Guest Browsing First (Mobile)**: Seniors do NOT need to log in to browse the course catalog or read course details. Prompt login only when they tap **「立即一鍵報名」** or visit **「我的課程」**.
   - Keep navigation minimal: **2 tabs** (「探索課程」 and 「我的課程」).
   - **Enrollment is 1-tap** -> show an immediate confirmation dialog with a large checkmark: 「報名成功！請準時出席」.
   - **Cancellation requires confirmation**: Always show a large, clear confirmation dialog before executing 「取消報名」 to prevent accidental drops.

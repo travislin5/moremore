@@ -16,13 +16,11 @@ class AuthController extends ChangeNotifier {
   String? _token;
   AppUser? _user;
   bool _initialized = false;
-  bool _isSeniorPreviewOnWeb = false;
 
   String? get token => _token;
   AppUser? get user => _user;
   bool get isAuthenticated => _token != null && _user != null;
   bool get isInitialized => _initialized;
-  bool get isSeniorPreviewOnWeb => _isSeniorPreviewOnWeb;
 
   Future<void> restoreSession() async {
     final prefs = await SharedPreferences.getInstance();
@@ -56,17 +54,9 @@ class AuthController extends ChangeNotifier {
     await _saveSession(res);
   }
 
-  void setSeniorPreviewOnWeb(bool enabled) {
-    if (_isSeniorPreviewOnWeb != enabled) {
-      _isSeniorPreviewOnWeb = enabled;
-      notifyListeners();
-    }
-  }
-
   Future<void> logout() async {
     _token = null;
     _user = null;
-    _isSeniorPreviewOnWeb = false;
     api.setToken(null);
     final prefs = await SharedPreferences.getInstance();
     await prefs.remove(_tokenKey);

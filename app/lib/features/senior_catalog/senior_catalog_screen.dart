@@ -1,5 +1,5 @@
 import 'package:flutter/material.dart';
-import 'package:senior_course_app/core/api/api_client.dart';
+import 'package:senior_course_app/core/auth/auth_controller.dart';
 import 'package:senior_course_app/core/theme/senior_theme.dart';
 import 'package:senior_course_app/core/utils/date_formatters.dart';
 import 'package:senior_course_app/features/senior_detail/senior_course_detail_screen.dart';
@@ -7,13 +7,13 @@ import 'package:senior_course_app/models/course.dart';
 
 class SeniorCatalogScreen extends StatefulWidget {
   const SeniorCatalogScreen({
-    required this.api,
+    required this.auth,
     required this.refreshSignal,
     required this.onEnrollmentChanged,
     super.key,
   });
 
-  final ApiClient api;
+  final AuthController auth;
   final int refreshSignal;
   final VoidCallback onEnrollmentChanged;
 
@@ -49,7 +49,8 @@ class _SeniorCatalogScreenState extends State<SeniorCatalogScreen> {
       _error = null;
     });
     try {
-      final list = await widget.api.fetchCourses(category: _selectedCategory);
+      final list =
+          await widget.auth.api.fetchCourses(category: _selectedCategory);
       if (mounted) {
         setState(() => _courses = list);
       }
@@ -68,7 +69,7 @@ class _SeniorCatalogScreenState extends State<SeniorCatalogScreen> {
     final changed = await Navigator.of(context).push<bool>(
       MaterialPageRoute(
         builder: (_) => SeniorCourseDetailScreen(
-          api: widget.api,
+          auth: widget.auth,
           courseId: course.id,
           initialCourse: course,
         ),
