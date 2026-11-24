@@ -16,6 +16,32 @@ class ApiClientException implements Exception {
   String toString() => message;
 }
 
+class PhoneCheckResult {
+  const PhoneCheckResult({
+    required this.phoneNumber,
+    required this.exists,
+  });
+
+  final String phoneNumber;
+  final bool exists;
+}
+
+class PhoneOtpRequestResult {
+  const PhoneOtpRequestResult({
+    required this.phoneNumber,
+    required this.expiresInSeconds,
+    required this.resendCooldownSeconds,
+    required this.isExistingUser,
+    this.devCode,
+  });
+
+  final String phoneNumber;
+  final int expiresInSeconds;
+  final int resendCooldownSeconds;
+  final bool isExistingUser;
+  final String? devCode;
+}
+
 class AuthResponse {
   const AuthResponse({
     required this.token,
@@ -124,6 +150,99 @@ class ApiClient {
         token: data['token'] as String,
         user: AppUser.fromJson(data['user'] as Map<String, dynamic>),
       );
+    });
+  }
+
+  Future<PhoneCheckResult> checkPhoneRegistered(String phoneNumber) {
+    return _safeCall(() async {
+      final res = await _http.post(
+        _uri('/auth/phone/check'),
+        headers: _headers(),
+        body: jsonEncode({'phoneNumber': phoneNumber}),
+      );
+      final data = _decode(res) as Map<String, dynamic>;
+      return PhoneCheckResult(
+        phoneNumber: data['phoneNumber'] as String? ?? phoneNumber,
+        exists: data['exists'] as bool? ?? false,
+      );
+    });
+  }
+
+  Future<PhoneOtpRequestResult> requestPhoneOtp(String phoneNumber) {
+    return _safeCall(() async {
+      final res = await _http.post(
+        _uri('/auth/phone/request-otp'),
+        headers: _headers(),
+        body: jsonEncode({'phoneNumber': phoneNumber}),
+      );
+      final data = _decode(res) as Map<String, dynamic>;
+      return PhoneOtpRequestResult(
+        phoneNumber: data['phoneNumber'] as String? ?? phoneNumber,
+        expiresInSeconds: (data['expiresInSeconds'] as num?)?.toInt() ?? 300,
+        resendCooldownSeconds:
+            (data['resendCooldownSeconds'] as num?)?.toInt() ?? 30,
+        isExistingUser: data['isExistingUser'] as bool? ?? false,
+        devCode: data['devCode'] as String?,
+      );
+    });
+  }
+
+  Future<AuthResponse> verifyPhoneOtp({
+    required String phoneNumber,
+    required String code,
+    String? firstName,
+    String? lastName,
+    String? email,
+    String? displayName,
+  }) {
+    return _safeCall(() async {
+      final res = await _http.post(
+        _uri('/auth/phone/verify-otp'),
+        headers: _headers(),
+        body: jsonEncode({
+          'phoneNumber': phoneNumber,
+          'code': code,
+          if (firstName != null && firstName.trim().isNotEmpty)
+            'firstName': firstName.trim(),
+          if (lastName != null && lastName.trim().isNotEmpty)
+            'lastName': lastName.trim(),
+          if (email != null && email.trim().isNotEmpty) 'email': email.trim(),
+          if (displayName != null && displayName.trim().isNotEmpty)
+            'displayName': displayName.trim(),
+        }),
+      );
+      final data = _decode(res) as Map<String, dynamic>;
+      return AuthResponse(
+        token: data['token'] as String,
+        user: AppUser.fromJson(data['user'] as Map<String, dynamic>),
+      );
+    });
+  }
+
+  Future<AppUser> completeProfile({
+    required String phoneNumber,
+    required String code,
+    String? firstName,
+    String? lastName,
+    String? displayName,
+  }) {
+    return _safeCall(() async {
+      final res = await _http.post(
+        _uri('/me/complete-profile'),
+        headers: _headers(),
+        body: jsonEncode({
+          'phoneNumber': phoneNumber,
+          'code': code,
+          if (firstName != null && firstName.trim().isNotEmpty)
+            'firstName': firstName.trim(),
+          if (lastName != null && lastName.trim().isNotEmpty)
+            'lastName': lastName.trim(),
+          if (displayName != null && displayName.trim().isNotEmpty)
+            'displayName': displayName.trim(),
+        }),
+      );
+      final data = _decode(res) as Map<String, dynamic>;
+      return AppUser.fromJson(data['user'] as Map<String, dynamic>);
     });
   }
 

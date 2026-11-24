@@ -2,11 +2,14 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:senior_course_app/core/auth/auth_controller.dart';
 import 'package:senior_course_app/core/auth/google_sign_in_service.dart';
 import 'package:senior_course_app/core/config/app_config.dart';
 import 'package:senior_course_app/core/theme/senior_theme.dart';
+import 'package:senior_course_app/features/auth/complete_profile_screen.dart';
 import 'package:senior_course_app/features/auth/google_button.dart';
+import 'package:senior_course_app/features/auth/register_phone_screen.dart';
 
 class LoginScreen extends StatefulWidget {
   const LoginScreen({
@@ -27,10 +30,20 @@ class LoginScreen extends StatefulWidget {
 }
 
 class _LoginScreenState extends State<LoginScreen> {
+  final _phoneCtrl = TextEditingController();
+  final _otpCtrl = TextEditingController();
+
   bool _loading = false;
   bool _googleReady = false;
   String? _googleInitError;
   String? _error;
+
+  // Returning-user Phone OTP state
+  bool _otpSent = false;
+  String _sentPhone = '';
+  String? _devOtpCode;
+  int _resendSeconds = 0;
+  Timer? _cooldownTimer;
 
   StreamSubscription<String>? _tokenSub;
   StreamSubscription<String>? _errorSub;
@@ -71,15 +84,163 @@ class _LoginScreenState extends State<LoginScreen> {
 
   @override
   void dispose() {
+    _cooldownTimer?.cancel();
     _tokenSub?.cancel();
     _errorSub?.cancel();
+    _phoneCtrl.dispose();
+    _otpCtrl.dispose();
     super.dispose();
+  }
+
+  void _startCooldown(int seconds) {
+    _cooldownTimer?.cancel();
+    setState(() => _resendSeconds = seconds);
+    _cooldownTimer = Timer.periodic(const Duration(seconds: 1), (timer) {
+      if (!mounted) {
+        timer.cancel();
+        return;
+      }
+      if (_resendSeconds <= 1) {
+        timer.cancel();
+        setState(() => _resendSeconds = 0);
+      } else {
+        setState(() => _resendSeconds--);
+      }
+    });
   }
 
   void _completeIfModal() {
     if (widget.isModal && mounted) {
       Navigator.of(context).pop(true);
     }
+  }
+
+  void _handleBackToHome() {
+    if (widget.isModal) {
+      Navigator.of(context).pop(false);
+    } else {
+      Navigator.of(context).pushReplacementNamed('/');
+    }
+  }
+
+  /// Step 1: Check whether phone is already registered.
+  /// - If registered: immediately send SMS OTP for login.
+  /// - If not registered: guide user to the dedicated Create Account page.
+  Future<void> _handlePhoneContinue() async {
+    final rawPhone = _phoneCtrl.text.trim();
+    if (rawPhone.isEmpty) {
+      setState(() => _error = '請輸入您的手機號碼（例如 0912-345-678）。');
+      return;
+    }
+
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
+    try {
+      final check = await widget.auth.checkPhoneRegistered(rawPhone);
+      if (!mounted) return;
+
+      if (!check.exists) {
+        setState(() => _loading = false);
+        final created = await Navigator.of(context).push<bool>(
+          MaterialPageRoute(
+            builder: (_) => RegisterPhoneScreen(
+              auth: widget.auth,
+              initialPhone: check.phoneNumber,
+            ),
+          ),
+        );
+        if (created == true && mounted) {
+          _completeIfModal();
+        }
+        return;
+      }
+
+      // Already registered -> send OTP for login
+      final otpRes = await widget.auth.requestPhoneOtp(check.phoneNumber);
+      if (!mounted) return;
+      setState(() {
+        _otpSent = true;
+        _sentPhone = otpRes.phoneNumber;
+        _devOtpCode = otpRes.devCode;
+        _otpCtrl.clear();
+      });
+      _startCooldown(otpRes.resendCooldownSeconds);
+    } catch (e) {
+      if (mounted) {
+        setState(() => _error = e.toString());
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _loading = false);
+      }
+    }
+  }
+
+  Future<void> _handleResendOtp() async {
+    if (_sentPhone.isEmpty) return;
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
+    try {
+      final res = await widget.auth.requestPhoneOtp(_sentPhone);
+      if (!mounted) return;
+      setState(() {
+        _devOtpCode = res.devCode;
+        _otpCtrl.clear();
+      });
+      _startCooldown(res.resendCooldownSeconds);
+    } catch (e) {
+      if (mounted) {
+        setState(() => _error = e.toString());
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _loading = false);
+      }
+    }
+  }
+
+  Future<void> _handleVerifyLoginOtp() async {
+    final code = _otpCtrl.text.trim();
+    if (code.length != 6) {
+      setState(() => _error = '請輸入 6 位數字簡訊驗證碼。');
+      return;
+    }
+
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
+    try {
+      await widget.auth.verifyPhoneOtp(
+        phoneNumber: _sentPhone,
+        code: code,
+      );
+      _completeIfModal();
+    } catch (e) {
+      if (mounted) {
+        setState(() => _error = e.toString());
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _loading = false);
+      }
+    }
+  }
+
+  void _resetPhoneStep() {
+    _cooldownTimer?.cancel();
+    setState(() {
+      _otpSent = false;
+      _sentPhone = '';
+      _devOtpCode = null;
+      _resendSeconds = 0;
+      _error = null;
+      _otpCtrl.clear();
+    });
   }
 
   Future<void> _handleGoogleIdToken(String idToken) {
@@ -129,6 +290,20 @@ class _LoginScreenState extends State<LoginScreen> {
         }
         return;
       }
+
+      // Google OAuth gives us name + email, never phone number. Guide new
+      // non-admin learners through a 1-time contact details & phone OTP step.
+      if (!widget.adminOnly &&
+          (widget.auth.user?.needsProfileCompletion ?? false) &&
+          mounted) {
+        setState(() => _loading = false);
+        await Navigator.of(context).push<bool>(
+          MaterialPageRoute(
+            builder: (_) => CompleteProfileScreen(auth: widget.auth),
+          ),
+        );
+      }
+
       _completeIfModal();
     } catch (e) {
       if (mounted) {
@@ -177,12 +352,173 @@ class _LoginScreenState extends State<LoginScreen> {
     }
   }
 
-  void _handleBackToHome() {
-    if (widget.isModal) {
-      Navigator.of(context).pop(false);
-    } else {
-      Navigator.of(context).pushReplacementNamed('/');
+  String _formatPhoneDisplay(String phone) {
+    if (phone.length == 10 && phone.startsWith('09')) {
+      return '${phone.substring(0, 4)}-${phone.substring(4, 7)}-${phone.substring(7)}';
     }
+    return phone;
+  }
+
+  Widget _buildPhoneOtpSection() {
+    if (!_otpSent) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          TextField(
+            controller: _phoneCtrl,
+            enabled: !_loading,
+            keyboardType: TextInputType.phone,
+            autofillHints: const [AutofillHints.telephoneNumber],
+            style: const TextStyle(
+              fontSize: 20,
+              fontWeight: FontWeight.w600,
+              letterSpacing: 0.8,
+            ),
+            decoration: const InputDecoration(
+              labelText: '手機號碼',
+              hintText: '例如：0912-345-678',
+              prefixIcon: Icon(Icons.phone_android_rounded, size: 24),
+            ),
+            onSubmitted: (_) => _handlePhoneContinue(),
+          ),
+          const SizedBox(height: 14),
+          SizedBox(
+            height: 56,
+            child: ElevatedButton.icon(
+              onPressed: _loading ? null : _handlePhoneContinue,
+              icon: const Icon(Icons.arrow_forward_rounded, size: 24),
+              label: const Text('使用手機號碼繼續'),
+            ),
+          ),
+        ],
+      );
+    }
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+          decoration: BoxDecoration(
+            color: SeniorTheme.primarySoft,
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(
+              color: SeniorTheme.primary.withValues(alpha: 0.25),
+            ),
+          ),
+          child: Row(
+            children: [
+              const Icon(
+                Icons.mark_email_read_rounded,
+                size: 22,
+                color: SeniorTheme.primaryDark,
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text(
+                  '歡迎回來！驗證碼已寄送至\n${_formatPhoneDisplay(_sentPhone)}',
+                  style: const TextStyle(
+                    fontSize: 16,
+                    fontWeight: FontWeight.w700,
+                    color: SeniorTheme.primaryDark,
+                    height: 1.35,
+                  ),
+                ),
+              ),
+              TextButton(
+                onPressed: _loading ? null : _resetPhoneStep,
+                style: TextButton.styleFrom(
+                  padding: const EdgeInsets.symmetric(horizontal: 8),
+                  minimumSize: const Size(0, 36),
+                ),
+                child: const Text(
+                  '更換',
+                  style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
+                ),
+              ),
+            ],
+          ),
+        ),
+        if (_devOtpCode != null) ...[
+          const SizedBox(height: 12),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+            decoration: BoxDecoration(
+              color: SeniorTheme.warningBg,
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(
+                color: SeniorTheme.warningFg.withValues(alpha: 0.35),
+              ),
+            ),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    '開發測試驗證碼：$_devOtpCode\n（正式上線將以簡訊寄送）',
+                    style: const TextStyle(
+                      fontSize: 15,
+                      fontWeight: FontWeight.w700,
+                      color: SeniorTheme.warningFg,
+                      height: 1.35,
+                    ),
+                  ),
+                ),
+                TextButton(
+                  onPressed: _loading
+                      ? null
+                      : () => _otpCtrl.text = _devOtpCode!,
+                  child: const Text(
+                    '一鍵填入',
+                    style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+        const SizedBox(height: 14),
+        TextField(
+          controller: _otpCtrl,
+          enabled: !_loading,
+          keyboardType: TextInputType.number,
+          autofillHints: const [AutofillHints.oneTimeCode],
+          inputFormatters: [
+            FilteringTextInputFormatter.digitsOnly,
+            LengthLimitingTextInputFormatter(6),
+          ],
+          textAlign: TextAlign.center,
+          style: const TextStyle(
+            fontSize: 26,
+            fontWeight: FontWeight.w800,
+            letterSpacing: 8,
+          ),
+          decoration: const InputDecoration(
+            labelText: '請輸入 6 碼簡訊驗證碼',
+            hintText: '000000',
+          ),
+          onSubmitted: (_) => _handleVerifyLoginOtp(),
+        ),
+        const SizedBox(height: 16),
+        SizedBox(
+          height: 56,
+          child: ElevatedButton.icon(
+            onPressed: _loading ? null : _handleVerifyLoginOtp,
+            icon: const Icon(Icons.check_circle_rounded, size: 24),
+            label: const Text('確認登入'),
+          ),
+        ),
+        const SizedBox(height: 8),
+        TextButton(
+          onPressed: (_loading || _resendSeconds > 0) ? null : _handleResendOtp,
+          child: Text(
+            _resendSeconds > 0
+                ? '$_resendSeconds 秒後可重新寄送驗證碼'
+                : '沒收到簡訊？重新寄送驗證碼',
+            style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
+          ),
+        ),
+      ],
+    );
   }
 
   @override
@@ -213,10 +549,10 @@ class _LoginScreenState extends State<LoginScreen> {
                     children: [
                       const Icon(
                         Icons.school_rounded,
-                        size: 64,
+                        size: 56,
                         color: SeniorTheme.primary,
                       ),
-                      const SizedBox(height: 16),
+                      const SizedBox(height: 12),
                       Text(
                         '樂齡學堂',
                         textAlign: TextAlign.center,
@@ -227,11 +563,11 @@ class _LoginScreenState extends State<LoginScreen> {
                         widget.promptMessage ??
                             (widget.adminOnly
                                 ? '請使用授權的管理員 Google 帳號登入後台'
-                                : '使用 Google 帳號快速登入或註冊，即可報名課程'),
+                                : '輸入手機號碼登入或建立新帳號，也能使用 Google 登入'),
                         textAlign: TextAlign.center,
                         style: textTheme.bodyMedium,
                       ),
-                      const SizedBox(height: 28),
+                      const SizedBox(height: 24),
                       if (_error != null) ...[
                         Container(
                           padding: const EdgeInsets.all(14),
@@ -248,7 +584,29 @@ class _LoginScreenState extends State<LoginScreen> {
                             ),
                           ),
                         ),
-                        const SizedBox(height: 20),
+                        const SizedBox(height: 18),
+                      ],
+                      if (!widget.adminOnly) ...[
+                        _buildPhoneOtpSection(),
+                        const SizedBox(height: 22),
+                        const Row(
+                          children: [
+                            Expanded(child: Divider()),
+                            Padding(
+                              padding: EdgeInsets.symmetric(horizontal: 12),
+                              child: Text(
+                                '或使用 Google 帳號',
+                                style: TextStyle(
+                                  fontSize: 15,
+                                  color: SeniorTheme.inkSecondary,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                            ),
+                            Expanded(child: Divider()),
+                          ],
+                        ),
+                        const SizedBox(height: 16),
                       ],
                       if (_googleReady)
                         GoogleSignInButton(
@@ -282,7 +640,7 @@ class _LoginScreenState extends State<LoginScreen> {
                           ),
                         ),
                       if (kDebugMode) ...[
-                        const SizedBox(height: 24),
+                        const SizedBox(height: 22),
                         const Row(
                           children: [
                             Expanded(child: Divider()),
@@ -299,7 +657,7 @@ class _LoginScreenState extends State<LoginScreen> {
                             Expanded(child: Divider()),
                           ],
                         ),
-                        const SizedBox(height: 16),
+                        const SizedBox(height: 14),
                         OutlinedButton.icon(
                           onPressed: _loading
                               ? null
@@ -322,10 +680,10 @@ class _LoginScreenState extends State<LoginScreen> {
                         ),
                       ),
                       if (_loading) ...[
-                        const SizedBox(height: 20),
+                        const SizedBox(height: 16),
                         const Center(child: CircularProgressIndicator()),
                       ],
-                      const SizedBox(height: 20),
+                      const SizedBox(height: 16),
                       Text(
                         '伺服器：${AppConfig.apiBaseUrl}',
                         textAlign: TextAlign.center,

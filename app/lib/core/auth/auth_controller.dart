@@ -67,6 +67,53 @@ class AuthController extends ChangeNotifier {
     await _saveSession(res);
   }
 
+  Future<PhoneCheckResult> checkPhoneRegistered(String phoneNumber) {
+    return api.checkPhoneRegistered(phoneNumber);
+  }
+
+  Future<PhoneOtpRequestResult> requestPhoneOtp(String phoneNumber) {
+    return api.requestPhoneOtp(phoneNumber);
+  }
+
+  Future<void> verifyPhoneOtp({
+    required String phoneNumber,
+    required String code,
+    String? firstName,
+    String? lastName,
+    String? email,
+    String? displayName,
+  }) async {
+    final res = await api.verifyPhoneOtp(
+      phoneNumber: phoneNumber,
+      code: code,
+      firstName: firstName,
+      lastName: lastName,
+      email: email,
+      displayName: displayName,
+    );
+    await _saveSession(res);
+  }
+
+  Future<void> completeProfile({
+    required String phoneNumber,
+    required String code,
+    String? firstName,
+    String? lastName,
+    String? displayName,
+  }) async {
+    final updatedUser = await api.completeProfile(
+      phoneNumber: phoneNumber,
+      code: code,
+      firstName: firstName,
+      lastName: lastName,
+      displayName: displayName,
+    );
+    _user = updatedUser;
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_userKey, jsonEncode(updatedUser.toJson()));
+    notifyListeners();
+  }
+
   Future<void> logout() async {
     _token = null;
     _user = null;

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:senior_course_app/core/auth/auth_controller.dart';
 import 'package:senior_course_app/core/theme/senior_theme.dart';
 import 'package:senior_course_app/core/utils/date_formatters.dart';
+import 'package:senior_course_app/features/auth/complete_profile_screen.dart';
 import 'package:senior_course_app/features/auth/login_screen.dart';
 import 'package:senior_course_app/models/course.dart';
 
@@ -75,6 +76,16 @@ class _SeniorCourseDetailScreenState extends State<SeniorCourseDetailScreen> {
       if (_course?.isEnrolled == true) {
         return;
       }
+    }
+
+    // Ensure Google-signed-in learners have a verified contact phone before enrolling.
+    if (widget.auth.user?.needsProfileCompletion ?? false) {
+      final completed = await Navigator.of(context).push<bool>(
+        MaterialPageRoute(
+          builder: (_) => CompleteProfileScreen(auth: widget.auth),
+        ),
+      );
+      if (completed != true || !mounted) return;
     }
 
     setState(() => _submitting = true);

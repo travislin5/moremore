@@ -270,8 +270,12 @@ class _RosterDialogState extends State<RosterDialog> {
                         ),
                         const SizedBox(height: 4),
                         Text(
-                          '${entry.email}'
-                          '${entry.phoneNumber != null ? "  •  ${entry.phoneNumber}" : ""}\n'
+                          '${[
+                            if (entry.email.isNotEmpty) entry.email,
+                            if (entry.phoneNumber != null &&
+                                entry.phoneNumber!.isNotEmpty)
+                              entry.phoneNumber!,
+                          ].join("  •  ")}\n'
                           '報名時間：${DateFormatters.fullDateTime(entry.enrolledAt)}'
                           '${entry.attendedAt != null ? "\n報到時間：${DateFormatters.fullDateTime(entry.attendedAt!)}" : ""}'
                           '${entry.cancelledAt != null ? "\n取消時間：${DateFormatters.fullDateTime(entry.cancelledAt!)}" : ""}',
@@ -381,7 +385,9 @@ class _RosterDialogState extends State<RosterDialog> {
                 ),
               ),
               Text(
-                '${ev.displayName} (${ev.email})',
+                ev.email.isNotEmpty
+                    ? '${ev.displayName} (${ev.email})'
+                    : ev.displayName,
                 style: const TextStyle(
                   fontSize: 16,
                   fontWeight: FontWeight.w700,

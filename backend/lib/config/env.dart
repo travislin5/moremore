@@ -13,6 +13,7 @@ class AppEnv {
     required this.jwtSecret,
     required this.googleClientId,
     required this.adminEmails,
+    required this.smsProvider,
   });
 
   factory AppEnv.load() {
@@ -47,6 +48,7 @@ class AppEnv {
       ),
       googleClientId: read('GOOGLE_CLIENT_ID', ''),
       adminEmails: adminEmails,
+      smsProvider: read('SMS_PROVIDER', 'dev').toLowerCase(),
     );
   }
 
@@ -59,4 +61,10 @@ class AppEnv {
   final String jwtSecret;
   final String googleClientId;
   final Set<String> adminEmails;
+
+  /// `'dev'` prints OTP to console & returns devCode for local testing.
+  /// Swap to `'mitake'` or `'twilio'` in production.
+  final String smsProvider;
+
+  bool get isDevSms => smsProvider == 'dev';
 }

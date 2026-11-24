@@ -6,6 +6,8 @@ class User {
     required this.email,
     required this.displayName,
     required this.role,
+    this.firstName,
+    this.lastName,
     this.googleId,
     this.avatarUrl,
     this.phoneNumber,
@@ -18,6 +20,8 @@ class User {
       googleId: row['google_id'],
       email: row['email'] ?? '',
       displayName: row['display_name'] ?? '',
+      firstName: row['first_name'],
+      lastName: row['last_name'],
       avatarUrl: row['avatar_url'],
       phoneNumber: row['phone_number'],
       role: row['role'] ?? 'user',
@@ -30,6 +34,8 @@ class User {
   final String? googleId;
   final String email;
   final String displayName;
+  final String? firstName;
+  final String? lastName;
   final String? avatarUrl;
   final String? phoneNumber;
   final String role;
@@ -41,6 +47,8 @@ class User {
         'id': id,
         'email': email,
         'displayName': displayName,
+        'firstName': firstName,
+        'lastName': lastName,
         'avatarUrl': avatarUrl,
         'phoneNumber': phoneNumber,
         'role': role,
