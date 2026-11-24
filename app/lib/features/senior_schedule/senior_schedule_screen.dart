@@ -24,6 +24,7 @@ class SeniorScheduleScreen extends StatefulWidget {
 
 class _SeniorScheduleScreenState extends State<SeniorScheduleScreen> {
   List<UserEnrollment> _items = [];
+  String _tab = 'upcoming'; // upcoming | history
   bool _loading = false;
   String? _error;
 
@@ -71,31 +72,55 @@ class _SeniorScheduleScreenState extends State<SeniorScheduleScreen> {
     }
   }
 
+  /// Stacked full-width buttons so large fonts never collide or mis-tap.
   Future<void> _confirmCancel(UserEnrollment item) async {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text(
-          '確定要取消報名嗎？',
-          style: TextStyle(fontSize: 24, fontWeight: FontWeight.w800),
-        ),
-        content: Text(
-          '取消「${item.course.title}」後，名額會釋出給其他長輩喔。',
-          style: const TextStyle(fontSize: 19, height: 1.5),
-        ),
-        actions: [
-          OutlinedButton(
-            onPressed: () => Navigator.of(ctx).pop(false),
-            child: const Text('保留課程'),
-          ),
-          ElevatedButton(
-            style: ElevatedButton.styleFrom(
-              backgroundColor: SeniorTheme.dangerFg,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+        contentPadding: const EdgeInsets.fromLTRB(24, 24, 24, 24),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            const Text(
+              '確定取消報名？',
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                fontSize: 24,
+                fontWeight: FontWeight.w900,
+                color: SeniorTheme.ink,
+              ),
             ),
-            onPressed: () => Navigator.of(ctx).pop(true),
-            child: const Text('確定取消'),
-          ),
-        ],
+            const SizedBox(height: 12),
+            Text(
+              item.course.title,
+              textAlign: TextAlign.center,
+              style: const TextStyle(
+                fontSize: 19,
+                fontWeight: FontWeight.w700,
+                color: SeniorTheme.inkSecondary,
+              ),
+            ),
+            const SizedBox(height: 22),
+            ElevatedButton(
+              onPressed: () => Navigator.of(ctx).pop(false),
+              child: const Text('保留課程'),
+            ),
+            const SizedBox(height: 12),
+            OutlinedButton(
+              style: OutlinedButton.styleFrom(
+                foregroundColor: SeniorTheme.dangerFg,
+                side: const BorderSide(
+                  color: SeniorTheme.dangerFg,
+                  width: 2,
+                ),
+              ),
+              onPressed: () => Navigator.of(ctx).pop(true),
+              child: const Text('確定取消'),
+            ),
+          ],
+        ),
       ),
     );
 
@@ -108,7 +133,7 @@ class _SeniorScheduleScreenState extends State<SeniorScheduleScreen> {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
-            content: Text('已取消報名。', style: TextStyle(fontSize: 18)),
+            content: Text('已取消報名', style: TextStyle(fontSize: 18)),
           ),
         );
       }
@@ -132,36 +157,34 @@ class _SeniorScheduleScreenState extends State<SeniorScheduleScreen> {
           padding: const EdgeInsets.all(28),
           child: Column(
             mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               const Icon(
-                Icons.person_pin_circle_rounded,
+                Icons.event_note_rounded,
                 size: 72,
                 color: SeniorTheme.primary,
               ),
               const SizedBox(height: 16),
               const Text(
-                '登入後即可查看您報名的課程',
+                '登入查看我的課',
                 textAlign: TextAlign.center,
                 style: TextStyle(
-                  fontSize: 24,
-                  fontWeight: FontWeight.w800,
+                  fontSize: 26,
+                  fontWeight: FontWeight.w900,
                   color: SeniorTheme.ink,
                 ),
               ),
               const SizedBox(height: 10),
               const Text(
-                '您也可以先到「探索課程」免費瀏覽所有社區課程喔！',
+                '登入後可看已報名的上課時間',
                 textAlign: TextAlign.center,
-                style: TextStyle(fontSize: 19, height: 1.5),
+                style: TextStyle(fontSize: 19, color: SeniorTheme.inkSecondary),
               ),
               const SizedBox(height: 24),
-              SizedBox(
-                width: double.infinity,
-                child: ElevatedButton.icon(
-                  onPressed: widget.onRequestLogin,
-                  icon: const Icon(Icons.login_rounded, size: 28),
-                  label: const Text('前往登入'),
-                ),
+              ElevatedButton.icon(
+                onPressed: widget.onRequestLogin,
+                icon: const Icon(Icons.login_rounded, size: 28),
+                label: const Text('前往登入'),
               ),
             ],
           ),
@@ -169,6 +192,46 @@ class _SeniorScheduleScreenState extends State<SeniorScheduleScreen> {
       );
     }
 
+    final upcoming = _items.where((i) => !i.isHistory).toList();
+    final history = _items.where((i) => i.isHistory).toList()
+      ..sort((a, b) => b.course.startTime.compareTo(a.course.startTime));
+
+    final visibleItems = _tab == 'upcoming' ? upcoming : history;
+
+    return Column(
+      children: [
+        // Static 2-tab switcher (no shifting checkmarks!)
+        Container(
+          width: double.infinity,
+          color: SeniorTheme.surface,
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+          child: Row(
+            children: [
+              Expanded(
+                child: _ScheduleTabButton(
+                  label: '即將上課 (${upcoming.length})',
+                  selected: _tab == 'upcoming',
+                  onTap: () => setState(() => _tab = 'upcoming'),
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: _ScheduleTabButton(
+                  label: '歷史紀錄 (${history.length})',
+                  selected: _tab == 'history',
+                  onTap: () => setState(() => _tab = 'history'),
+                ),
+              ),
+            ],
+          ),
+        ),
+        const Divider(height: 1, color: SeniorTheme.border),
+        Expanded(child: _buildListBody(visibleItems)),
+      ],
+    );
+  }
+
+  Widget _buildListBody(List<UserEnrollment> visibleItems) {
     if (_loading && _items.isEmpty) {
       return const Center(child: CircularProgressIndicator());
     }
@@ -180,11 +243,14 @@ class _SeniorScheduleScreenState extends State<SeniorScheduleScreen> {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Text(_error!, style: Theme.of(context).textTheme.bodyLarge),
+              Text('載入失敗', style: Theme.of(context).textTheme.headlineSmall),
               const SizedBox(height: 16),
-              ElevatedButton(
-                onPressed: _load,
-                child: const Text('重新載入'),
+              SizedBox(
+                width: double.infinity,
+                child: ElevatedButton(
+                  onPressed: _load,
+                  child: const Text('重新載入'),
+                ),
               ),
             ],
           ),
@@ -192,20 +258,34 @@ class _SeniorScheduleScreenState extends State<SeniorScheduleScreen> {
       );
     }
 
-    if (_items.isEmpty) {
+    if (visibleItems.isEmpty) {
       return RefreshIndicator(
         onRefresh: _load,
         child: ListView(
           padding: const EdgeInsets.all(32),
-          children: const [
-            SizedBox(height: 60),
-            Icon(Icons.event_note_rounded,
-                size: 64, color: SeniorTheme.inkSecondary),
-            SizedBox(height: 16),
+          children: [
+            const SizedBox(height: 50),
+            Icon(
+              _tab == 'upcoming'
+                  ? Icons.event_note_rounded
+                  : Icons.verified_rounded,
+              size: 64,
+              color: SeniorTheme.inkSecondary,
+            ),
+            const SizedBox(height: 16),
             Text(
-              '您目前還沒有報名任何課程。\n請點選下方「探索課程」挑選喜歡的課吧！',
+              _tab == 'upcoming' ? '目前沒有即將上課的課程' : '還沒有已完成的上課紀錄',
               textAlign: TextAlign.center,
-              style: TextStyle(fontSize: 20, height: 1.5),
+              style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w900),
+            ),
+            const SizedBox(height: 8),
+            Text(
+              _tab == 'upcoming' ? '請點左下角「找課程」挑選' : '完成上課並點名後會顯示在這裡',
+              textAlign: TextAlign.center,
+              style: const TextStyle(
+                fontSize: 18,
+                color: SeniorTheme.inkSecondary,
+              ),
             ),
           ],
         ),
@@ -216,114 +296,182 @@ class _SeniorScheduleScreenState extends State<SeniorScheduleScreen> {
       onRefresh: _load,
       child: ListView.separated(
         padding: const EdgeInsets.fromLTRB(16, 16, 16, 28),
-        itemCount: _items.length,
-        separatorBuilder: (_, __) => const SizedBox(height: 16),
+        itemCount: visibleItems.length,
+        separatorBuilder: (_, __) => const SizedBox(height: 18),
         itemBuilder: (context, index) {
-          final item = _items[index];
+          final item = visibleItems[index];
           final course = item.course;
 
-          return Card(
-            child: Padding(
-              padding: const EdgeInsets.all(18),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  if (course.isCancelled)
-                    Container(
-                      margin: const EdgeInsets.only(bottom: 12),
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 14,
-                        vertical: 8,
-                      ),
-                      decoration: BoxDecoration(
-                        color: SeniorTheme.dangerBg,
-                        borderRadius: BorderRadius.circular(10),
-                      ),
-                      child: const Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Icon(Icons.warning_amber_rounded,
-                              color: SeniorTheme.dangerFg),
-                          SizedBox(width: 8),
-                          Text(
-                            '通知：主辦單位已取消此課程',
-                            style: TextStyle(
-                              fontSize: 18,
-                              fontWeight: FontWeight.w800,
-                              color: SeniorTheme.dangerFg,
-                            ),
-                          ),
-                        ],
-                      ),
+          final (bandBg, bandFg, bandIcon, bandText, canCancel) =
+              course.isCancelled
+                  ? (
+                      SeniorTheme.dangerBg,
+                      SeniorTheme.dangerFg,
+                      Icons.warning_amber_rounded,
+                      '課程已取消',
+                      !item.isHistory,
                     )
-                  else
-                    Container(
-                      margin: const EdgeInsets.only(bottom: 10),
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 12,
-                        vertical: 6,
-                      ),
-                      decoration: BoxDecoration(
-                        color: SeniorTheme.availableBg,
-                        borderRadius: BorderRadius.circular(999),
-                      ),
-                      child: const Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Icon(Icons.check_circle_rounded,
-                              size: 20, color: SeniorTheme.availableFg),
-                          SizedBox(width: 6),
-                          Text(
-                            '已確認報名',
-                            style: TextStyle(
-                              fontSize: 17,
-                              fontWeight: FontWeight.w800,
-                              color: SeniorTheme.availableFg,
-                            ),
+                  : item.isAttended
+                      ? (
+                          SeniorTheme.availableBg,
+                          SeniorTheme.availableFg,
+                          Icons.verified_rounded,
+                          '已完成上課',
+                          false,
+                        )
+                      : item.isNoShow
+                          ? (
+                              SeniorTheme.fullBg,
+                              SeniorTheme.fullFg,
+                              Icons.person_off_outlined,
+                              '未出席',
+                              false,
+                            )
+                          : item.hasEnded
+                              ? (
+                                  SeniorTheme.fullBg,
+                                  SeniorTheme.fullFg,
+                                  Icons.history_rounded,
+                                  '課程已結束',
+                                  false,
+                                )
+                              : (
+                                  SeniorTheme.enrolledBg,
+                                  SeniorTheme.enrolledFg,
+                                  Icons.check_circle_rounded,
+                                  '已報名・請準時出席',
+                                  true,
+                                );
+
+          return Card(
+            clipBehavior: Clip.antiAlias,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Container(
+                  color: bandBg,
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+                  child: Row(
+                    children: [
+                      Icon(bandIcon, size: 24, color: bandFg),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          bandText,
+                          style: TextStyle(
+                            fontSize: 19,
+                            fontWeight: FontWeight.w900,
+                            color: bandFg,
                           ),
-                        ],
-                      ),
-                    ),
-                  Text(
-                    course.title,
-                    style: Theme.of(context).textTheme.headlineSmall,
-                  ),
-                  const SizedBox(height: 12),
-                  Text(
-                    '時間：${DateFormatters.courseSchedule(course.startTime, course.endTime)}',
-                    style: Theme.of(context).textTheme.bodyLarge,
-                  ),
-                  const SizedBox(height: 6),
-                  Text(
-                    '講師：${course.instructorName}',
-                    style: Theme.of(context).textTheme.bodyLarge,
-                  ),
-                  const SizedBox(height: 6),
-                  Text(
-                    '${course.isOnline ? "線上連結" : "上課地點"}：${course.locationOrLink}',
-                    style: Theme.of(context).textTheme.bodyLarge,
-                  ),
-                  const SizedBox(height: 16),
-                  SizedBox(
-                    width: double.infinity,
-                    child: OutlinedButton.icon(
-                      onPressed: () => _confirmCancel(item),
-                      style: OutlinedButton.styleFrom(
-                        foregroundColor: SeniorTheme.dangerFg,
-                        side: const BorderSide(
-                          color: SeniorTheme.dangerFg,
-                          width: 1.6,
                         ),
                       ),
-                      icon: const Icon(Icons.cancel_outlined, size: 24),
-                      label: const Text('取消報名'),
-                    ),
+                    ],
                   ),
-                ],
-              ),
+                ),
+                Padding(
+                  padding: const EdgeInsets.all(18),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        course.title,
+                        style: Theme.of(context).textTheme.headlineSmall,
+                      ),
+                      const SizedBox(height: 12),
+                      Text(
+                        DateFormatters.seniorCompactSchedule(
+                          course.startTime,
+                          course.endTime,
+                        ),
+                        style: Theme.of(context).textTheme.bodyLarge,
+                      ),
+                      const SizedBox(height: 8),
+                      Text(
+                        '${course.isOnline ? "線上：" : ""}${course.locationOrLink}',
+                        style: Theme.of(context).textTheme.bodyLarge,
+                      ),
+                      const SizedBox(height: 6),
+                      Text(
+                        course.instructorName,
+                        style: Theme.of(context).textTheme.bodyMedium,
+                      ),
+                      if (item.isAttended && item.attendedAt != null) ...[
+                        const SizedBox(height: 10),
+                        Text(
+                          '點名完成：${DateFormatters.fullDateTime(item.attendedAt!)}',
+                          style: const TextStyle(
+                            fontSize: 17,
+                            fontWeight: FontWeight.w700,
+                            color: SeniorTheme.availableFg,
+                          ),
+                        ),
+                      ],
+                      if (canCancel) ...[
+                        const SizedBox(height: 16),
+                        SizedBox(
+                          width: double.infinity,
+                          child: OutlinedButton.icon(
+                            onPressed: () => _confirmCancel(item),
+                            style: OutlinedButton.styleFrom(
+                              foregroundColor: SeniorTheme.dangerFg,
+                              side: const BorderSide(
+                                color: SeniorTheme.dangerFg,
+                                width: 2,
+                              ),
+                            ),
+                            icon: const Icon(Icons.cancel_outlined, size: 24),
+                            label: const Text('取消報名'),
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+              ],
             ),
           );
         },
+      ),
+    );
+  }
+}
+
+class _ScheduleTabButton extends StatelessWidget {
+  const _ScheduleTabButton({
+    required this.label,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return InkWell(
+      borderRadius: BorderRadius.circular(12),
+      onTap: onTap,
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 12),
+        decoration: BoxDecoration(
+          color: selected ? SeniorTheme.primary : SeniorTheme.background,
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(
+            color: selected ? SeniorTheme.primary : SeniorTheme.cardBorder,
+            width: 1.6,
+          ),
+        ),
+        child: Text(
+          label,
+          textAlign: TextAlign.center,
+          style: TextStyle(
+            fontSize: 18,
+            fontWeight: FontWeight.w900,
+            color: selected ? Colors.white : SeniorTheme.ink,
+          ),
+        ),
       ),
     );
   }

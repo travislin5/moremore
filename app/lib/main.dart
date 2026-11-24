@@ -9,36 +9,70 @@ import 'package:senior_course_app/features/vendor_admin/vendor_dashboard_screen.
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
   final authController = AuthController(ApiClient())..restoreSession();
-  runApp(SeniorCourseApp(auth: authController));
+  final fontScaleController = FontScaleController()..load();
+  runApp(
+    SeniorCourseApp(
+      auth: authController,
+      fontScale: fontScaleController,
+    ),
+  );
 }
 
 class SeniorCourseApp extends StatelessWidget {
   const SeniorCourseApp({
     required this.auth,
+    this.fontScale,
     super.key,
   });
 
   final AuthController auth;
+  final FontScaleController? fontScale;
 
   @override
   Widget build(BuildContext context) {
-    return MaterialApp(
-      title: '樂齡學堂',
-      debugShowCheckedModeBanner: false,
-      theme: SeniorTheme.build(),
-      onGenerateRoute: (settings) {
-        final name = settings.name ?? '/';
+    final scaleCtrl = fontScale ?? FontScaleController();
 
-        if (name == '/admin' || name.startsWith('/admin/')) {
-          return MaterialPageRoute<void>(
-            settings: settings,
-            builder: (_) => _AdminRouteGate(auth: auth),
-          );
-        }
+    return ListenableBuilder(
+      listenable: scaleCtrl,
+      builder: (context, _) {
+        return MaterialApp(
+          title: '樂齡學堂',
+          debugShowCheckedModeBanner: false,
+          theme: SeniorTheme.build(),
+          builder: (context, child) {
+            // Respect OS accessibility font size AND in-app font toggle,
+            // while safely capping extreme scaling so words never clip or break.
+            final media = MediaQuery.of(context);
+            final osScale = media.textScaler.scale(1.0);
+            final effective = (osScale * scaleCtrl.scale).clamp(1.0, 1.45);
+            return MediaQuery(
+              data: media.copyWith(
+                textScaler: TextScaler.linear(effective),
+              ),
+              child: child ?? const SizedBox.shrink(),
+            );
+          },
+          onGenerateRoute: (settings) {
+            final name = settings.name ?? '/';
 
-        return MaterialPageRoute<void>(
-          settings: settings,
-          builder: (_) => _PublicRouteGate(auth: auth),
+            if (name == '/admin' || name.startsWith('/admin/')) {
+              return MaterialPageRoute<void>(
+                settings: settings,
+                builder: (_) => _AdminRouteGate(
+                  auth: auth,
+                  fontScale: scaleCtrl,
+                ),
+              );
+            }
+
+            return MaterialPageRoute<void>(
+              settings: settings,
+              builder: (_) => _PublicRouteGate(
+                auth: auth,
+                fontScale: scaleCtrl,
+              ),
+            );
+          },
         );
       },
     );
@@ -46,9 +80,13 @@ class SeniorCourseApp extends StatelessWidget {
 }
 
 class _PublicRouteGate extends StatelessWidget {
-  const _PublicRouteGate({required this.auth});
+  const _PublicRouteGate({
+    required this.auth,
+    required this.fontScale,
+  });
 
   final AuthController auth;
+  final FontScaleController fontScale;
 
   @override
   Widget build(BuildContext context) {
@@ -60,23 +98,25 @@ class _PublicRouteGate extends StatelessWidget {
             body: Center(child: CircularProgressIndicator()),
           );
         }
-        // Logged-in admins land on the Admin Dashboard first unless they
-        // explicitly switch to viewing the public user-facing UI.
         if (auth.isAuthenticated &&
             (auth.user?.isVendorAdmin ?? false) &&
             !auth.viewingPublicAsAdmin) {
           return VendorDashboardScreen(auth: auth);
         }
-        return SeniorHomeShell(auth: auth);
+        return SeniorHomeShell(auth: auth, fontScale: fontScale);
       },
     );
   }
 }
 
 class _AdminRouteGate extends StatelessWidget {
-  const _AdminRouteGate({required this.auth});
+  const _AdminRouteGate({
+    required this.auth,
+    required this.fontScale,
+  });
 
   final AuthController auth;
+  final FontScaleController fontScale;
 
   @override
   Widget build(BuildContext context) {
@@ -92,7 +132,7 @@ class _AdminRouteGate extends StatelessWidget {
           return LoginScreen(auth: auth, adminOnly: true);
         }
         if (auth.viewingPublicAsAdmin) {
-          return SeniorHomeShell(auth: auth);
+          return SeniorHomeShell(auth: auth, fontScale: fontScale);
         }
         return VendorDashboardScreen(auth: auth);
       },

@@ -263,4 +263,20 @@ class ApiClient {
       return CourseRoster.fromJson(data);
     });
   }
+
+  Future<RosterEntry> updateAttendance({
+    required String courseId,
+    required String enrollmentId,
+    required String attendanceStatus,
+  }) {
+    return _safeCall(() async {
+      final res = await _http.post(
+        _uri('/courses/$courseId/enrollments/$enrollmentId/attendance'),
+        headers: _headers(),
+        body: jsonEncode({'attendanceStatus': attendanceStatus}),
+      );
+      final data = _decode(res) as Map<String, dynamic>;
+      return RosterEntry.fromJson(data);
+    });
+  }
 }

@@ -65,7 +65,7 @@ class _SeniorCourseDetailScreenState extends State<SeniorCourseDetailScreen> {
           builder: (_) => LoginScreen(
             auth: widget.auth,
             isModal: true,
-            promptMessage: '請先登入帳號，登入後將立即為您完成報名！',
+            promptMessage: '請先登入，完成後立即報名',
           ),
         ),
       );
@@ -89,13 +89,14 @@ class _SeniorCourseDetailScreenState extends State<SeniorCourseDetailScreen> {
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(20),
           ),
-          contentPadding: const EdgeInsets.fromLTRB(24, 28, 24, 20),
+          contentPadding: const EdgeInsets.fromLTRB(24, 28, 24, 24),
           content: Column(
             mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               const Icon(
                 Icons.check_circle_rounded,
-                size: 84,
+                size: 80,
                 color: SeniorTheme.primary,
               ),
               const SizedBox(height: 16),
@@ -103,24 +104,25 @@ class _SeniorCourseDetailScreenState extends State<SeniorCourseDetailScreen> {
                 '報名成功！請準時出席',
                 textAlign: TextAlign.center,
                 style: TextStyle(
-                  fontSize: 26,
-                  fontWeight: FontWeight.w800,
+                  fontSize: 25,
+                  fontWeight: FontWeight.w900,
                   color: SeniorTheme.ink,
                 ),
               ),
               const SizedBox(height: 12),
               Text(
-                '您已成功報名「${updated.title}」，之後可在「我的課程」查看上課時間。',
+                updated.title,
                 textAlign: TextAlign.center,
-                style: const TextStyle(fontSize: 19, height: 1.5),
+                style: const TextStyle(
+                  fontSize: 19,
+                  fontWeight: FontWeight.w700,
+                  color: SeniorTheme.inkSecondary,
+                ),
               ),
               const SizedBox(height: 24),
-              SizedBox(
-                width: double.infinity,
-                child: ElevatedButton(
-                  onPressed: () => Navigator.of(ctx).pop(),
-                  child: const Text('太好了，我知道了'),
-                ),
+              ElevatedButton(
+                onPressed: () => Navigator.of(ctx).pop(),
+                child: const Text('知道了'),
               ),
             ],
           ),
@@ -142,7 +144,7 @@ class _SeniorCourseDetailScreenState extends State<SeniorCourseDetailScreen> {
     }
   }
 
-  /// Protected cancellation with a clear confirmation dialog.
+  /// Protected cancellation with full-width stacked buttons (zero mis-taps at large font).
   Future<void> _handleUnenroll() async {
     final course = _course;
     if (course == null) return;
@@ -150,27 +152,46 @@ class _SeniorCourseDetailScreenState extends State<SeniorCourseDetailScreen> {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text(
-          '確定要取消報名嗎？',
-          style: TextStyle(fontSize: 24, fontWeight: FontWeight.w800),
-        ),
-        content: Text(
-          '取消「${course.title}」後，名額會釋出給其他長輩學員喔。',
-          style: const TextStyle(fontSize: 19, height: 1.5),
-        ),
-        actions: [
-          OutlinedButton(
-            onPressed: () => Navigator.of(ctx).pop(false),
-            child: const Text('先不要'),
-          ),
-          ElevatedButton(
-            style: ElevatedButton.styleFrom(
-              backgroundColor: SeniorTheme.dangerFg,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+        contentPadding: const EdgeInsets.fromLTRB(24, 24, 24, 24),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            const Text(
+              '確定取消報名？',
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                fontSize: 24,
+                fontWeight: FontWeight.w900,
+                color: SeniorTheme.ink,
+              ),
             ),
-            onPressed: () => Navigator.of(ctx).pop(true),
-            child: const Text('確定取消報名'),
-          ),
-        ],
+            const SizedBox(height: 12),
+            Text(
+              '取消後，名額會讓給其他學員。',
+              textAlign: TextAlign.center,
+              style: Theme.of(ctx).textTheme.bodyLarge,
+            ),
+            const SizedBox(height: 22),
+            ElevatedButton(
+              onPressed: () => Navigator.of(ctx).pop(false),
+              child: const Text('保留課程'),
+            ),
+            const SizedBox(height: 12),
+            OutlinedButton(
+              style: OutlinedButton.styleFrom(
+                foregroundColor: SeniorTheme.dangerFg,
+                side: const BorderSide(
+                  color: SeniorTheme.dangerFg,
+                  width: 2,
+                ),
+              ),
+              onPressed: () => Navigator.of(ctx).pop(true),
+              child: const Text('確定取消'),
+            ),
+          ],
+        ),
       ),
     );
 
@@ -184,7 +205,7 @@ class _SeniorCourseDetailScreenState extends State<SeniorCourseDetailScreen> {
       setState(() => _course = updated);
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
-          content: Text('已為您取消報名。', style: TextStyle(fontSize: 18)),
+          content: Text('已取消報名', style: TextStyle(fontSize: 18)),
         ),
       );
     } catch (e) {
@@ -230,93 +251,91 @@ class _SeniorCourseDetailScreenState extends State<SeniorCourseDetailScreen> {
                     child: Padding(
                       padding: const EdgeInsets.all(24),
                       child: Text(
-                        _error ?? '找不到課程資料',
+                        _error ?? '找不到課程',
                         style: textTheme.bodyLarge,
                       ),
                     ),
                   )
-                : ListView(
-                    padding: const EdgeInsets.fromLTRB(20, 16, 20, 120),
-                    children: [
-                      if (course.coverImageUrl != null &&
-                          course.coverImageUrl!.isNotEmpty)
-                        ClipRRect(
-                          borderRadius: BorderRadius.circular(18),
-                          child: SizedBox(
-                            height: 210,
-                            child: Image.network(
-                              course.coverImageUrl!,
-                              fit: BoxFit.cover,
-                              errorBuilder: (_, __, ___) =>
-                                  const SizedBox.shrink(),
-                            ),
-                          ),
-                        ),
-                      const SizedBox(height: 18),
-                      Wrap(
-                        spacing: 10,
-                        runSpacing: 8,
+                : Center(
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 720),
+                      child: ListView(
+                        padding: const EdgeInsets.fromLTRB(18, 16, 18, 32),
                         children: [
-                          Chip(
-                            label: Text(
-                              course.category,
-                              style: const TextStyle(
-                                fontSize: 18,
-                                fontWeight: FontWeight.w700,
+                          if (course.coverImageUrl != null &&
+                              course.coverImageUrl!.isNotEmpty) ...[
+                            ClipRRect(
+                              borderRadius: BorderRadius.circular(18),
+                              child: SizedBox(
+                                height: 190,
+                                child: Image.network(
+                                  course.coverImageUrl!,
+                                  fit: BoxFit.cover,
+                                  errorBuilder: (_, __, ___) =>
+                                      const SizedBox.shrink(),
+                                ),
+                              ),
+                            ),
+                            const SizedBox(height: 16),
+                          ],
+                          _DetailStatusBand(course: course),
+                          const SizedBox(height: 14),
+                          Text(course.title, style: textTheme.headlineMedium),
+                          const SizedBox(height: 16),
+                          Card(
+                            child: Padding(
+                              padding: const EdgeInsets.all(18),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  _DetailRow(
+                                    icon: Icons.schedule_rounded,
+                                    label: '時間',
+                                    value: DateFormatters.courseSchedule(
+                                      course.startTime,
+                                      course.endTime,
+                                    ),
+                                  ),
+                                  const Divider(height: 24),
+                                  _DetailRow(
+                                    icon: course.isOnline
+                                        ? Icons.videocam_rounded
+                                        : Icons.location_on_rounded,
+                                    label: course.isOnline ? '線上連結' : '地點',
+                                    value: course.locationOrLink,
+                                  ),
+                                  const Divider(height: 24),
+                                  _DetailRow(
+                                    icon: Icons.person_rounded,
+                                    label: '講師',
+                                    value: course.instructorName,
+                                  ),
+                                  const Divider(height: 24),
+                                  _DetailRow(
+                                    icon: Icons.groups_rounded,
+                                    label: '名額',
+                                    value:
+                                        '剩 ${course.remainingSeats} 名（共 ${course.capacity} 名）',
+                                  ),
+                                ],
                               ),
                             ),
                           ),
-                          Chip(
-                            label: Text(
-                              '名額：${course.enrolledCount} / ${course.capacity} 人',
-                              style: const TextStyle(
-                                fontSize: 18,
-                                fontWeight: FontWeight.w700,
+                          const SizedBox(height: 20),
+                          Text('課程介紹', style: textTheme.headlineSmall),
+                          const SizedBox(height: 10),
+                          Card(
+                            child: Padding(
+                              padding: const EdgeInsets.all(18),
+                              child: Text(
+                                course.description,
+                                style: textTheme.bodyLarge,
                               ),
                             ),
                           ),
                         ],
                       ),
-                      const SizedBox(height: 14),
-                      Text(course.title, style: textTheme.headlineMedium),
-                      const SizedBox(height: 18),
-                      Card(
-                        child: Padding(
-                          padding: const EdgeInsets.all(18),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              _DetailRow(
-                                icon: Icons.person_rounded,
-                                label: '授課講師',
-                                value: course.instructorName,
-                              ),
-                              const Divider(height: 24),
-                              _DetailRow(
-                                icon: Icons.schedule_rounded,
-                                label: '上課時間',
-                                value: DateFormatters.courseSchedule(
-                                  course.startTime,
-                                  course.endTime,
-                                ),
-                              ),
-                              const Divider(height: 24),
-                              _DetailRow(
-                                icon: course.isOnline
-                                    ? Icons.videocam_rounded
-                                    : Icons.location_on_rounded,
-                                label: course.isOnline ? '線上會議室' : '上課地點',
-                                value: course.locationOrLink,
-                              ),
-                            ],
-                          ),
-                        ),
-                      ),
-                      const SizedBox(height: 22),
-                      Text('課程內容介紹', style: textTheme.headlineSmall),
-                      const SizedBox(height: 10),
-                      Text(course.description, style: textTheme.bodyLarge),
-                    ],
+                    ),
                   ),
         bottomNavigationBar: course == null
             ? null
@@ -326,10 +345,16 @@ class _SeniorCourseDetailScreenState extends State<SeniorCourseDetailScreen> {
                   decoration: const BoxDecoration(
                     color: SeniorTheme.surface,
                     border: Border(
-                      top: BorderSide(color: SeniorTheme.border, width: 1.2),
+                      top: BorderSide(color: SeniorTheme.cardBorder, width: 1.4),
                     ),
                   ),
-                  child: _buildActionButton(course),
+                  child: Center(
+                    heightFactor: 1,
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 720),
+                      child: _buildActionButton(course),
+                    ),
+                  ),
                 ),
               ),
       ),
@@ -354,11 +379,11 @@ class _SeniorCourseDetailScreenState extends State<SeniorCourseDetailScreen> {
           onPressed: _submitting ? null : _handleUnenroll,
           style: OutlinedButton.styleFrom(
             foregroundColor: SeniorTheme.dangerFg,
-            side: const BorderSide(color: SeniorTheme.dangerFg, width: 1.8),
-            minimumSize: const Size(double.infinity, 60),
+            side: const BorderSide(color: SeniorTheme.dangerFg, width: 2),
+            minimumSize: const Size(double.infinity, 62),
           ),
           icon: const Icon(Icons.cancel_outlined, size: 28),
-          label: Text(_submitting ? '處理中...' : '您已報名（點此取消報名）'),
+          label: Text(_submitting ? '處理中...' : '取消報名'),
         ),
       );
     }
@@ -369,9 +394,9 @@ class _SeniorCourseDetailScreenState extends State<SeniorCourseDetailScreen> {
         child: ElevatedButton(
           onPressed: null,
           style: ElevatedButton.styleFrom(
-            minimumSize: const Size(double.infinity, 60),
+            minimumSize: const Size(double.infinity, 62),
           ),
-          child: const Text('很抱歉，本課程已額滿'),
+          child: const Text('本課程已額滿'),
         ),
       );
     }
@@ -381,12 +406,72 @@ class _SeniorCourseDetailScreenState extends State<SeniorCourseDetailScreen> {
       child: ElevatedButton.icon(
         onPressed: _submitting ? null : _handleEnroll,
         style: ElevatedButton.styleFrom(
-          minimumSize: const Size(double.infinity, 62),
+          minimumSize: const Size(double.infinity, 64),
         ),
         icon: const Icon(Icons.how_to_reg_rounded, size: 28),
-        label: Text(
-          _submitting ? '正在為您報名...' : '立即一鍵報名（尚餘 ${course.remainingSeats} 名額）',
-        ),
+        label: Text(_submitting ? '報名中...' : '一鍵報名'),
+      ),
+    );
+  }
+}
+
+class _DetailStatusBand extends StatelessWidget {
+  const _DetailStatusBand({required this.course});
+
+  final Course course;
+
+  @override
+  Widget build(BuildContext context) {
+    final (bg, fg, icon, text) = course.isCancelled
+        ? (
+            SeniorTheme.dangerBg,
+            SeniorTheme.dangerFg,
+            Icons.warning_amber_rounded,
+            '此課程已取消',
+          )
+        : course.isEnrolled
+            ? (
+                SeniorTheme.enrolledBg,
+                SeniorTheme.enrolledFg,
+                Icons.check_circle_rounded,
+                '您已報名這堂課',
+              )
+            : course.isFull
+                ? (
+                    SeniorTheme.fullBg,
+                    SeniorTheme.fullFg,
+                    Icons.block_rounded,
+                    '目前已額滿',
+                  )
+                : (
+                    SeniorTheme.availableBg,
+                    SeniorTheme.availableFg,
+                    Icons.event_seat_rounded,
+                    '開放報名・剩 ${course.remainingSeats} 名',
+                  );
+
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+      decoration: BoxDecoration(
+        color: bg,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: fg.withOpacity(0.4), width: 1.4),
+      ),
+      child: Row(
+        children: [
+          Icon(icon, size: 26, color: fg),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Text(
+              text,
+              style: TextStyle(
+                fontSize: 20,
+                fontWeight: FontWeight.w900,
+                color: fg,
+              ),
+            ),
+          ),
+        ],
       ),
     );
   }
@@ -418,7 +503,7 @@ class _DetailRow extends StatelessWidget {
                 label,
                 style: const TextStyle(
                   fontSize: 17,
-                  fontWeight: FontWeight.w700,
+                  fontWeight: FontWeight.w800,
                   color: SeniorTheme.inkSecondary,
                 ),
               ),
@@ -427,7 +512,7 @@ class _DetailRow extends StatelessWidget {
                 value,
                 style: const TextStyle(
                   fontSize: 20,
-                  fontWeight: FontWeight.w600,
+                  fontWeight: FontWeight.w700,
                   color: SeniorTheme.ink,
                 ),
               ),

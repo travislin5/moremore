@@ -21,7 +21,8 @@ This repository implements a lean MVP course platform for **senior citizens (樂
 - **Driver**: Use `mysql_client` (never `mysql1`, which is unmaintained and breaks on MySQL 8 `caching_sha2_password`).
 - **Timestamps**: Store all `DATETIME` values in **UTC**. Convert to local timezone (`Asia/Taipei`) in the Flutter UI.
 - **Transactional Enrollment Integrity**:
-  - Enrollment and unenrollment MUST execute inside a single DB transaction using `SELECT ... FOR UPDATE` on the target `courses` row to prevent overbooking, updating `enrollments` (including `cancelled_at`) and appending an immutable record to `enrollment_events` (`enrolled` / `cancelled` / `re_enrolled`).
+  - Enrollment and unenrollment MUST execute inside a single DB transaction using `SELECT ... FOR UPDATE` on the target `courses` row to prevent overbooking, updating `enrollments` (including `cancelled_at` and `attendance_status`) and appending an immutable record to `enrollment_events`.
+  - **Attendance & Completion (Option A)**: `enrollments.attendance_status` (`pending` | `attended` | `no_show`) is managed strictly by Admin check-in (`POST /api/v1/courses/:id/enrollments/:enrollmentId/attendance`). Only `attended` classes show as **「已完成上課」** under 「我的課 → 歷史紀錄」; enrolling or cancelling is blocked after `end_time` or once checked in.
   - Because `enrollments` has `UNIQUE KEY uk_user_course (user_id, course_id)` and `status ENUM('confirmed', 'cancelled')`, **re-enrollment** after a prior cancellation must update the existing row back to `'confirmed'` (do not fail with a duplicate key error) and increment `enrolled_count` only when transitioning into `'confirmed'`.
   - Keep the DB-level `CHECK (enrolled_count >= 0 AND enrolled_count <= capacity)` intact.
 - **Course Upload & Verification Workflow**:
@@ -47,8 +48,8 @@ All UI copy for the Senior Learner experience is in **Traditional Chinese (繁�
 
 - **Typography**: Body text **18–20sp**, section/page headers **24–30sp**. Never use tiny captions (< 16sp) on senior-facing screens.
 - **Touch Targets**: Minimum **56dp height** for all primary buttons, action controls, and interactive cards.
-- **Contrast**: High-contrast foreground/background pairs (target WCAG AA/AAA). Never rely solely on color or emoji dots (`🟢/🟡/⚪`)—always pair icons with explicit text labels (e.g., 「尚餘 5 個名額」、「您已報名」、「已額滿」).
-- **System Font Scale Resilience**: Seniors commonly enable 150–200% OS font scaling. Avoid fixed-height containers around text; use `Flexible`, `Expanded`, `Wrap`, and scrollable layouts to prevent `RenderFlex` overflow.
+- **Contrast & Status Bands**: High-contrast WCAG AAA palette (`#0B5D56` emerald primary, `#0F172A` ink on warm `#F4F1EA` canvas + crisp bordered `#FFFFFF` cards). Use full-width semantic color bands across cards (Green = Open, Royal Blue = Enrolled, Amber = Low Seats, Slate = Full, Red = Cancelled) paired with icons and concise labels.
+- **System Font Scale Resilience**: Combine OS `MediaQuery.textScaler` with the in-app **標準 / 大字 / 特大** toggle, safely clamped to `1.0x–1.45x` so text stays huge without breaking into 1-char vertical columns. Never put fixed heights around text/chips, keep labels concise (e.g., 「找課程」/「我的課」), and **stack confirmation dialog buttons vertically at full width** (never side-by-side) to prevent overlap and accidental taps.
 - **Interaction Safety**:
   - **Guest Browsing First (Mobile)**: Seniors do NOT need to log in to browse the course catalog or read course details. Prompt login only when they tap **「立即一鍵報名」** or visit **「我的課程」**.
   - Keep navigation minimal: **2 tabs** (「探索課程」 and 「我的課程」).

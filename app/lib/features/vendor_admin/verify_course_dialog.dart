@@ -81,7 +81,7 @@ class _VerifyCourseDialogState extends State<VerifyCourseDialog> {
     final (buttonLabel, buttonColor, buttonIcon) = switch (_decision) {
       'needs_revision' => (
           '退回並要求修改',
-          SeniorTheme.enrolledFg,
+          SeniorTheme.warningFg,
           Icons.edit_note_rounded,
         ),
       'rejected' => (
@@ -204,8 +204,8 @@ class _VerifyCourseDialogState extends State<VerifyCourseDialog> {
                 title: '2. 需修改後重送',
                 subtitle: '暫不公開，請在下方填寫需修改的內容說明',
                 icon: Icons.edit_note_rounded,
-                activeBg: SeniorTheme.enrolledBg,
-                activeFg: SeniorTheme.enrolledFg,
+                activeBg: SeniorTheme.warningBg,
+                activeFg: SeniorTheme.warningFg,
                 onTap: () => setState(() {
                   _decision = 'needs_revision';
                   _error = null;

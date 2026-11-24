@@ -22,7 +22,14 @@ class SeniorCatalogScreen extends StatefulWidget {
 }
 
 class _SeniorCatalogScreenState extends State<SeniorCatalogScreen> {
-  static const _categories = ['全部', '數位科技', '運動保健', '藝文手作', '生活保健'];
+  // Short labels on UI mapped to DB category values so chips never crowd or clip.
+  static const _categories = [
+    ('全部', '全部'),
+    ('數位科技', '數位'),
+    ('運動保健', '運動'),
+    ('藝文手作', '藝文'),
+    ('生活保健', '保健'),
+  ];
 
   String _selectedCategory = '全部';
   List<Course> _courses = [];
@@ -85,45 +92,53 @@ class _SeniorCatalogScreenState extends State<SeniorCatalogScreen> {
   Widget build(BuildContext context) {
     return Column(
       children: [
-        SizedBox(
-          height: 70,
-          child: ListView.separated(
+        // Overflow-proof category bar (no fixed height — grows naturally with large fonts)
+        Container(
+          width: double.infinity,
+          color: SeniorTheme.surface,
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+          child: SingleChildScrollView(
             scrollDirection: Axis.horizontal,
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-            itemCount: _categories.length,
-            separatorBuilder: (_, __) => const SizedBox(width: 10),
-            itemBuilder: (context, index) {
-              final cat = _categories[index];
-              final selected = cat == _selectedCategory;
-              return ChoiceChip(
-                label: Text(
-                  cat,
-                  style: TextStyle(
-                    fontSize: 18,
-                    fontWeight: FontWeight.w700,
-                    color: selected ? Colors.white : SeniorTheme.ink,
+            child: Row(
+              children: _categories.map((entry) {
+                final (dbValue, shortLabel) = entry;
+                final selected = dbValue == _selectedCategory;
+                return Padding(
+                  padding: const EdgeInsets.only(right: 10),
+                  child: ChoiceChip(
+                    label: Text(
+                      shortLabel,
+                      style: TextStyle(
+                        fontSize: 19,
+                        fontWeight: FontWeight.w800,
+                        color: selected ? Colors.white : SeniorTheme.ink,
+                      ),
+                    ),
+                    selected: selected,
+                    showCheckmark: false,
+                    selectedColor: SeniorTheme.primary,
+                    backgroundColor: SeniorTheme.background,
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 14,
+                      vertical: 10,
+                    ),
+                    side: BorderSide(
+                      color:
+                          selected ? SeniorTheme.primary : SeniorTheme.cardBorder,
+                      width: 1.6,
+                    ),
+                    onSelected: (_) {
+                      setState(() => _selectedCategory = dbValue);
+                      _loadCourses();
+                    },
                   ),
-                ),
-                selected: selected,
-                selectedColor: SeniorTheme.primary,
-                backgroundColor: SeniorTheme.surface,
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-                side: BorderSide(
-                  color: selected ? SeniorTheme.primary : SeniorTheme.border,
-                  width: 1.5,
-                ),
-                onSelected: (_) {
-                  setState(() => _selectedCategory = cat);
-                  _loadCourses();
-                },
-              );
-            },
+                );
+              }).toList(),
+            ),
           ),
         ),
-        Expanded(
-          child: _buildBody(),
-        ),
+        const Divider(height: 1, color: SeniorTheme.border),
+        Expanded(child: _buildBody()),
       ],
     );
   }
@@ -147,15 +162,18 @@ class _SeniorCatalogScreenState extends State<SeniorCatalogScreen> {
               ),
               const SizedBox(height: 12),
               Text(
-                _error!,
+                '連線失敗，請再試一次',
                 textAlign: TextAlign.center,
-                style: Theme.of(context).textTheme.bodyLarge,
+                style: Theme.of(context).textTheme.headlineSmall,
               ),
               const SizedBox(height: 20),
-              ElevatedButton.icon(
-                onPressed: _loadCourses,
-                icon: const Icon(Icons.refresh_rounded),
-                label: const Text('重新載入'),
+              SizedBox(
+                width: double.infinity,
+                child: ElevatedButton.icon(
+                  onPressed: _loadCourses,
+                  icon: const Icon(Icons.refresh_rounded, size: 26),
+                  label: const Text('重新載入'),
+                ),
               ),
             ],
           ),
@@ -174,9 +192,9 @@ class _SeniorCatalogScreenState extends State<SeniorCatalogScreen> {
                 size: 64, color: SeniorTheme.inkSecondary),
             SizedBox(height: 16),
             Text(
-              '目前這個分類還沒有開放報名的課程喔！',
+              '目前沒有課程',
               textAlign: TextAlign.center,
-              style: TextStyle(fontSize: 20, fontWeight: FontWeight.w600),
+              style: TextStyle(fontSize: 22, fontWeight: FontWeight.w800),
             ),
           ],
         ),
@@ -186,9 +204,9 @@ class _SeniorCatalogScreenState extends State<SeniorCatalogScreen> {
     return RefreshIndicator(
       onRefresh: _loadCourses,
       child: ListView.separated(
-        padding: const EdgeInsets.fromLTRB(16, 8, 16, 28),
+        padding: const EdgeInsets.fromLTRB(16, 16, 16, 28),
         itemCount: _courses.length,
-        separatorBuilder: (_, __) => const SizedBox(height: 16),
+        separatorBuilder: (_, __) => const SizedBox(height: 18),
         itemBuilder: (context, index) {
           final course = _courses[index];
           return _SeniorCourseCard(
@@ -214,6 +232,39 @@ class _SeniorCourseCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final textTheme = Theme.of(context).textTheme;
 
+    // High-contrast full-width status banner across the top of each card.
+    final (bandBg, bandFg, bandIcon, bandText, ctaText) = course.isEnrolled
+        ? (
+            SeniorTheme.enrolledBg,
+            SeniorTheme.enrolledFg,
+            Icons.check_circle_rounded,
+            '您已報名',
+            '查看報名詳情',
+          )
+        : course.isFull
+            ? (
+                SeniorTheme.fullBg,
+                SeniorTheme.fullFg,
+                Icons.block_rounded,
+                '已額滿',
+                '查看課程介紹',
+              )
+            : course.remainingSeats <= 3
+                ? (
+                    SeniorTheme.warningBg,
+                    SeniorTheme.warningFg,
+                    Icons.local_fire_department_rounded,
+                    '剩 ${course.remainingSeats} 名額',
+                    '看詳情・報名',
+                  )
+                : (
+                    SeniorTheme.availableBg,
+                    SeniorTheme.availableFg,
+                    Icons.event_seat_rounded,
+                    '可報名・剩 ${course.remainingSeats} 名',
+                    '看詳情・報名',
+                  );
+
     return Card(
       clipBehavior: Clip.antiAlias,
       child: InkWell(
@@ -221,66 +272,98 @@ class _SeniorCourseCard extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            _CourseCoverBanner(
-              imageUrl: course.coverImageUrl,
-              category: course.category,
+            // Instant-recognition color status header
+            Container(
+              color: bandBg,
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+              child: Row(
+                children: [
+                  Icon(bandIcon, size: 24, color: bandFg),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      bandText,
+                      style: TextStyle(
+                        fontSize: 19,
+                        fontWeight: FontWeight.w900,
+                        color: bandFg,
+                      ),
+                    ),
+                  ),
+                  Text(
+                    course.isOnline ? '線上' : '實體',
+                    style: TextStyle(
+                      fontSize: 17,
+                      fontWeight: FontWeight.w800,
+                      color: bandFg,
+                    ),
+                  ),
+                ],
+              ),
             ),
+            if (course.coverImageUrl != null &&
+                course.coverImageUrl!.isNotEmpty)
+              SizedBox(
+                height: 150,
+                child: Image.network(
+                  course.coverImageUrl!,
+                  fit: BoxFit.cover,
+                  errorBuilder: (_, __, ___) => const SizedBox.shrink(),
+                ),
+              ),
             Padding(
               padding: const EdgeInsets.all(18),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Wrap(
-                    spacing: 10,
-                    runSpacing: 8,
-                    crossAxisAlignment: WrapCrossAlignment.center,
-                    children: [
-                      _SeatStatusBadge(course: course),
-                      Chip(
-                        label: Text(
-                          course.isOnline ? '線上課程' : '實體教室',
-                          style: const TextStyle(
-                            fontSize: 16,
-                            fontWeight: FontWeight.w700,
-                          ),
-                        ),
-                        visualDensity: VisualDensity.comfortable,
-                        backgroundColor: SeniorTheme.background,
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 12),
                   Text(
                     course.title,
                     style: textTheme.headlineSmall,
                   ),
-                  const SizedBox(height: 12),
-                  _InfoRow(
-                    icon: Icons.person_outline_rounded,
-                    text: '講師：${course.instructorName}',
-                  ),
-                  const SizedBox(height: 8),
-                  _InfoRow(
+                  const SizedBox(height: 14),
+                  _ConciseInfoRow(
                     icon: Icons.calendar_today_rounded,
-                    text: DateFormatters.courseSchedule(
+                    text: DateFormatters.seniorCompactSchedule(
                       course.startTime,
                       course.endTime,
                     ),
                   ),
-                  const SizedBox(height: 8),
-                  _InfoRow(
+                  const SizedBox(height: 10),
+                  _ConciseInfoRow(
                     icon: course.isOnline
-                        ? Icons.videocam_outlined
-                        : Icons.location_on_outlined,
-                    text: course.locationOrLink,
+                        ? Icons.videocam_rounded
+                        : Icons.location_on_rounded,
+                    text: course.isOnline ? '線上視訊上課' : course.locationOrLink,
                   ),
-                  const SizedBox(height: 16),
+                  const SizedBox(height: 10),
+                  _ConciseInfoRow(
+                    icon: Icons.person_rounded,
+                    text: course.instructorName,
+                  ),
+                  const SizedBox(height: 18),
                   SizedBox(
                     width: double.infinity,
-                    child: OutlinedButton(
-                      onPressed: onTap,
-                      child: const Text('查看課程詳情與報名'),
-                    ),
+                    child: course.isEnrolled
+                        ? OutlinedButton(
+                            style: OutlinedButton.styleFrom(
+                              foregroundColor: SeniorTheme.enrolledFg,
+                              side: const BorderSide(
+                                color: SeniorTheme.enrolledFg,
+                                width: 2,
+                              ),
+                            ),
+                            onPressed: onTap,
+                            child: Text(ctaText),
+                          )
+                        : course.isFull
+                            ? OutlinedButton(
+                                onPressed: onTap,
+                                child: Text(ctaText),
+                              )
+                            : ElevatedButton(
+                                onPressed: onTap,
+                                child: Text(ctaText),
+                              ),
                   ),
                 ],
               ),
@@ -292,110 +375,8 @@ class _SeniorCourseCard extends StatelessWidget {
   }
 }
 
-class _CourseCoverBanner extends StatelessWidget {
-  const _CourseCoverBanner({
-    required this.imageUrl,
-    required this.category,
-  });
-
-  final String? imageUrl;
-  final String category;
-
-  @override
-  Widget build(BuildContext context) {
-    Widget fallback() => Container(
-          height: 160,
-          color: SeniorTheme.primaryDark,
-          alignment: Alignment.center,
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              const Icon(Icons.menu_book_rounded, size: 48, color: Colors.white),
-              const SizedBox(height: 8),
-              Text(
-                category,
-                style: const TextStyle(
-                  fontSize: 20,
-                  fontWeight: FontWeight.w700,
-                  color: Colors.white,
-                ),
-              ),
-            ],
-          ),
-        );
-
-    if (imageUrl == null || imageUrl!.isEmpty) {
-      return fallback();
-    }
-
-    return SizedBox(
-      height: 170,
-      child: Image.network(
-        imageUrl!,
-        fit: BoxFit.cover,
-        errorBuilder: (_, __, ___) => fallback(),
-      ),
-    );
-  }
-}
-
-class _SeatStatusBadge extends StatelessWidget {
-  const _SeatStatusBadge({required this.course});
-
-  final Course course;
-
-  @override
-  Widget build(BuildContext context) {
-    late final Color bg;
-    late final Color fg;
-    late final IconData icon;
-    late final String label;
-
-    if (course.isEnrolled) {
-      bg = SeniorTheme.enrolledBg;
-      fg = SeniorTheme.enrolledFg;
-      icon = Icons.check_circle_rounded;
-      label = '您已報名';
-    } else if (course.isFull) {
-      bg = SeniorTheme.fullBg;
-      fg = SeniorTheme.fullFg;
-      icon = Icons.block_rounded;
-      label = '已額滿';
-    } else {
-      bg = SeniorTheme.availableBg;
-      fg = SeniorTheme.availableFg;
-      icon = Icons.event_seat_rounded;
-      label = '尚餘 ${course.remainingSeats} 個名額';
-    }
-
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-      decoration: BoxDecoration(
-        color: bg,
-        borderRadius: BorderRadius.circular(999),
-        border: Border.all(color: fg.withOpacity(0.35), width: 1.2),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(icon, size: 22, color: fg),
-          const SizedBox(width: 8),
-          Text(
-            label,
-            style: TextStyle(
-              fontSize: 18,
-              fontWeight: FontWeight.w800,
-              color: fg,
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _InfoRow extends StatelessWidget {
-  const _InfoRow({
+class _ConciseInfoRow extends StatelessWidget {
+  const _ConciseInfoRow({
     required this.icon,
     required this.text,
   });

@@ -2,16 +2,19 @@ import 'package:flutter/material.dart';
 import 'package:senior_course_app/core/auth/auth_controller.dart';
 import 'package:senior_course_app/core/theme/senior_theme.dart';
 import 'package:senior_course_app/features/auth/login_screen.dart';
+import 'package:senior_course_app/features/senior_catalog/font_size_sheet.dart';
 import 'package:senior_course_app/features/senior_catalog/senior_catalog_screen.dart';
 import 'package:senior_course_app/features/senior_schedule/senior_schedule_screen.dart';
 
 class SeniorHomeShell extends StatefulWidget {
   const SeniorHomeShell({
     required this.auth,
+    required this.fontScale,
     super.key,
   });
 
   final AuthController auth;
+  final FontScaleController fontScale;
 
   @override
   State<SeniorHomeShell> createState() => _SeniorHomeShellState();
@@ -46,32 +49,64 @@ class _SeniorHomeShellState extends State<SeniorHomeShell> {
 
     return Scaffold(
       appBar: AppBar(
-        title: Text(_selectedIndex == 0 ? '探索課程' : '我的課程'),
+        title: Text(
+          _selectedIndex == 0 ? '找課程' : '我的課',
+          overflow: TextOverflow.ellipsis,
+        ),
         actions: [
+          // Visual font-size picker bottom sheet with live preview
+          TextButton.icon(
+            onPressed: () => showFontSizeSheet(context, widget.fontScale),
+            style: TextButton.styleFrom(
+              foregroundColor: SeniorTheme.primaryDark,
+              padding: const EdgeInsets.symmetric(horizontal: 10),
+            ),
+            icon: const Icon(Icons.format_size_rounded, size: 24),
+            label: const Text(
+              '字體',
+              style: TextStyle(
+                fontSize: 18,
+                fontWeight: FontWeight.w800,
+              ),
+            ),
+          ),
           if (user?.isVendorAdmin ?? false)
-            Padding(
-              padding: const EdgeInsets.only(right: 6),
-              child: TextButton.icon(
-                onPressed: () => widget.auth.setViewingPublicAsAdmin(false),
-                icon: const Icon(Icons.dashboard_rounded),
-                label: const Text('管理後台', style: TextStyle(fontSize: 18)),
+            IconButton(
+              tooltip: '管理後台',
+              onPressed: () => widget.auth.setViewingPublicAsAdmin(false),
+              icon: const Icon(
+                Icons.dashboard_rounded,
+                size: 28,
+                color: SeniorTheme.primary,
               ),
             ),
           Padding(
-            padding: const EdgeInsets.only(right: 12),
+            padding: const EdgeInsets.only(right: 8),
             child: user == null
                 ? TextButton.icon(
                     onPressed: () => _openLogin(),
-                    icon: const Icon(Icons.login_rounded),
-                    label: const Text('登入', style: TextStyle(fontSize: 18)),
+                    icon: const Icon(Icons.login_rounded, size: 24),
+                    label: const Text(
+                      '登入',
+                      style: TextStyle(
+                        fontSize: 18,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
                   )
                 : TextButton.icon(
                     onPressed: () async {
                       await widget.auth.logout();
                       _triggerRefresh();
                     },
-                    icon: const Icon(Icons.logout_rounded),
-                    label: const Text('登出', style: TextStyle(fontSize: 18)),
+                    icon: const Icon(Icons.logout_rounded, size: 24),
+                    label: const Text(
+                      '登出',
+                      style: TextStyle(
+                        fontSize: 18,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
                   ),
           ),
         ],
@@ -81,22 +116,21 @@ class _SeniorHomeShellState extends State<SeniorHomeShell> {
           constraints: const BoxConstraints(maxWidth: 720),
           child: Column(
             children: [
-              Container(
-                width: double.infinity,
-                color: SeniorTheme.surface,
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 20, vertical: 10),
-                child: Text(
-                  user != null
-                      ? '您好，${user.displayName}！歡迎來上課'
-                      : '歡迎來到樂齡學堂！可直接瀏覽課程，報名時再登入即可',
-                  style: const TextStyle(
-                    fontSize: 18,
-                    fontWeight: FontWeight.w600,
-                    color: SeniorTheme.primaryDark,
+              if (user != null)
+                Container(
+                  width: double.infinity,
+                  color: SeniorTheme.surface,
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 18, vertical: 10),
+                  child: Text(
+                    '${user.displayName} 您好',
+                    style: const TextStyle(
+                      fontSize: 18,
+                      fontWeight: FontWeight.w800,
+                      color: SeniorTheme.primaryDark,
+                    ),
                   ),
                 ),
-              ),
               const Divider(height: 1, color: SeniorTheme.border),
               Expanded(
                 child: IndexedStack(
@@ -112,7 +146,7 @@ class _SeniorHomeShellState extends State<SeniorHomeShell> {
                       refreshSignal: _refreshSignal,
                       onEnrollmentChanged: _triggerRefresh,
                       onRequestLogin: () => _openLogin(
-                        promptMessage: '登入後即可查看您已報名的課程',
+                        promptMessage: '請先登入，查看已報名的課',
                       ),
                     ),
                   ],
@@ -122,24 +156,29 @@ class _SeniorHomeShellState extends State<SeniorHomeShell> {
           ),
         ),
       ),
-      bottomNavigationBar: NavigationBar(
-        selectedIndex: _selectedIndex,
-        onDestinationSelected: (index) {
-          setState(() => _selectedIndex = index);
-          _triggerRefresh();
-        },
-        destinations: const [
-          NavigationDestination(
-            icon: Icon(Icons.explore_outlined),
-            selectedIcon: Icon(Icons.explore_rounded),
-            label: '探索課程',
-          ),
-          NavigationDestination(
-            icon: Icon(Icons.event_note_outlined),
-            selectedIcon: Icon(Icons.event_note_rounded),
-            label: '我的課程',
-          ),
-        ],
+      bottomNavigationBar: Container(
+        decoration: const BoxDecoration(
+          border: Border(top: BorderSide(color: SeniorTheme.cardBorder, width: 1.2)),
+        ),
+        child: NavigationBar(
+          selectedIndex: _selectedIndex,
+          onDestinationSelected: (index) {
+            setState(() => _selectedIndex = index);
+            _triggerRefresh();
+          },
+          destinations: const [
+            NavigationDestination(
+              icon: Icon(Icons.explore_outlined),
+              selectedIcon: Icon(Icons.explore_rounded),
+              label: '找課程',
+            ),
+            NavigationDestination(
+              icon: Icon(Icons.event_note_outlined),
+              selectedIcon: Icon(Icons.event_note_rounded),
+              label: '我的課',
+            ),
+          ],
+        ),
       ),
     );
   }

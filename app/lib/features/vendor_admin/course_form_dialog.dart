@@ -182,7 +182,7 @@ class _CourseFormDialogState extends State<CourseFormDialog> {
                     decoration: BoxDecoration(
                       color: widget.existing!.isRejected
                           ? SeniorTheme.dangerBg
-                          : SeniorTheme.enrolledBg,
+                          : SeniorTheme.warningBg,
                       borderRadius: BorderRadius.circular(10),
                     ),
                     child: Text(
@@ -192,7 +192,7 @@ class _CourseFormDialogState extends State<CourseFormDialog> {
                         fontWeight: FontWeight.w700,
                         color: widget.existing!.isRejected
                             ? SeniorTheme.dangerFg
-                            : SeniorTheme.enrolledFg,
+                            : SeniorTheme.warningFg,
                       ),
                     ),
                   ),
@@ -202,7 +202,7 @@ class _CourseFormDialogState extends State<CourseFormDialog> {
                   Container(
                     padding: const EdgeInsets.all(12),
                     decoration: BoxDecoration(
-                      color: SeniorTheme.enrolledBg,
+                      color: SeniorTheme.warningBg,
                       borderRadius: BorderRadius.circular(10),
                     ),
                     child: const Text(
@@ -210,7 +210,7 @@ class _CourseFormDialogState extends State<CourseFormDialog> {
                       style: TextStyle(
                         fontSize: 15,
                         fontWeight: FontWeight.w600,
-                        color: SeniorTheme.enrolledFg,
+                        color: SeniorTheme.warningFg,
                       ),
                     ),
                   ),

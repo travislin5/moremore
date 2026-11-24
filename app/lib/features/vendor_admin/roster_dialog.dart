@@ -23,6 +23,7 @@ class _RosterDialogState extends State<RosterDialog> {
   CourseRoster? _roster;
   String _viewMode = 'all'; // all | confirmed | cancelled | events
   bool _loading = true;
+  String? _updatingEnrollmentId;
   String? _error;
 
   @override
@@ -52,19 +53,48 @@ class _RosterDialogState extends State<RosterDialog> {
     }
   }
 
+  Future<void> _setAttendance(RosterEntry entry, String targetStatus) async {
+    // Tapping the already-selected button resets back to pending.
+    final nextStatus =
+        entry.attendanceStatus == targetStatus ? 'pending' : targetStatus;
+
+    setState(() => _updatingEnrollmentId = entry.enrollmentId);
+    try {
+      await widget.api.updateAttendance(
+        courseId: widget.course.id,
+        enrollmentId: entry.enrollmentId,
+        attendanceStatus: nextStatus,
+      );
+      await _load();
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(e.toString()),
+            backgroundColor: SeniorTheme.dangerFg,
+          ),
+        );
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _updatingEnrollmentId = null);
+      }
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final roster = _roster;
 
     return AlertDialog(
       title: Text(
-        '報名名單與紀錄：${widget.course.title}',
+        '報名名單與點名：${widget.course.title}',
         style: const TextStyle(fontSize: 21, fontWeight: FontWeight.w800),
       ),
       content: SizedBox(
-        width: 600,
-        height: 460,
-        child: _loading
+        width: 640,
+        height: 480,
+        child: _loading && roster == null
             ? const Center(child: CircularProgressIndicator())
             : _error != null
                 ? Center(child: Text(_error!))
@@ -74,21 +104,29 @@ class _RosterDialogState extends State<RosterDialog> {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Wrap(
-                            spacing: 12,
+                            spacing: 14,
                             runSpacing: 8,
                             children: [
                               Text(
-                                '目前有效報名：${roster.confirmedCount} / ${widget.course.capacity} 人',
+                                '有效報名：${roster.confirmedCount} / ${widget.course.capacity} 人',
                                 style: const TextStyle(
-                                  fontSize: 17,
+                                  fontSize: 16,
                                   fontWeight: FontWeight.w800,
-                                  color: SeniorTheme.primaryDark,
+                                  color: SeniorTheme.enrolledFg,
+                                ),
+                              ),
+                              Text(
+                                '已報到：${roster.attendedCount} 人',
+                                style: const TextStyle(
+                                  fontSize: 16,
+                                  fontWeight: FontWeight.w800,
+                                  color: SeniorTheme.availableFg,
                                 ),
                               ),
                               Text(
                                 '已取消：${roster.cancelledCount} 人',
                                 style: const TextStyle(
-                                  fontSize: 17,
+                                  fontSize: 16,
                                   fontWeight: FontWeight.w700,
                                   color: SeniorTheme.dangerFg,
                                 ),
@@ -170,57 +208,109 @@ class _RosterDialogState extends State<RosterDialog> {
       itemBuilder: (context, index) {
         final entry = entries[index];
         final isCancelled = entry.isCancelled;
-        final bg = isCancelled ? SeniorTheme.dangerBg : SeniorTheme.availableBg;
-        final fg = isCancelled ? SeniorTheme.dangerFg : SeniorTheme.availableFg;
+        final isBusy = _updatingEnrollmentId == entry.enrollmentId;
 
-        return ListTile(
-          contentPadding: EdgeInsets.zero,
-          leading: CircleAvatar(
-            backgroundColor: bg,
-            foregroundColor: fg,
-            child: Icon(
-              isCancelled ? Icons.cancel_outlined : Icons.check_rounded,
-            ),
-          ),
-          title: Wrap(
-            spacing: 8,
-            runSpacing: 4,
-            crossAxisAlignment: WrapCrossAlignment.center,
+        final (badgeText, bg, fg, icon) = isCancelled
+            ? ('已取消', SeniorTheme.dangerBg, SeniorTheme.dangerFg, Icons.cancel_outlined)
+            : entry.isAttended
+                ? ('已完成報到', SeniorTheme.availableBg, SeniorTheme.availableFg, Icons.verified_rounded)
+                : entry.isNoShow
+                    ? ('未出席', SeniorTheme.fullBg, SeniorTheme.fullFg, Icons.person_off_outlined)
+                    : ('已報名', SeniorTheme.enrolledBg, SeniorTheme.enrolledFg, Icons.check_rounded);
+
+        return Padding(
+          padding: const EdgeInsets.symmetric(vertical: 6),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(
-                entry.displayName,
-                style: const TextStyle(
-                  fontSize: 18,
-                  fontWeight: FontWeight.w700,
-                ),
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  CircleAvatar(
+                    backgroundColor: bg,
+                    foregroundColor: fg,
+                    child: Icon(icon),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Wrap(
+                          spacing: 8,
+                          runSpacing: 4,
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          children: [
+                            Text(
+                              entry.displayName,
+                              style: const TextStyle(
+                                fontSize: 18,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 10,
+                                vertical: 3,
+                              ),
+                              decoration: BoxDecoration(
+                                color: bg,
+                                borderRadius: BorderRadius.circular(999),
+                              ),
+                              child: Text(
+                                badgeText,
+                                style: TextStyle(
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.w800,
+                                  color: fg,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 4),
+                        Text(
+                          '${entry.email}'
+                          '${entry.phoneNumber != null ? "  •  ${entry.phoneNumber}" : ""}\n'
+                          '報名時間：${DateFormatters.fullDateTime(entry.enrolledAt)}'
+                          '${entry.attendedAt != null ? "\n報到時間：${DateFormatters.fullDateTime(entry.attendedAt!)}" : ""}'
+                          '${entry.cancelledAt != null ? "\n取消時間：${DateFormatters.fullDateTime(entry.cancelledAt!)}" : ""}',
+                          style: const TextStyle(fontSize: 14, height: 1.4),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
               ),
-              Container(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
-                decoration: BoxDecoration(
-                  color: bg,
-                  borderRadius: BorderRadius.circular(999),
-                ),
-                child: Text(
-                  isCancelled ? '已取消' : '已報名',
-                  style: TextStyle(
-                    fontSize: 13,
-                    fontWeight: FontWeight.w800,
-                    color: fg,
+              if (entry.isConfirmed) ...[
+                const SizedBox(height: 10),
+                Padding(
+                  padding: const EdgeInsets.only(left: 52),
+                  child: Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
+                      _AttendanceChip(
+                        label: '點名報到',
+                        active: entry.isAttended,
+                        activeBg: SeniorTheme.availableBg,
+                        activeFg: SeniorTheme.availableFg,
+                        disabled: isBusy,
+                        onTap: () => _setAttendance(entry, 'attended'),
+                      ),
+                      _AttendanceChip(
+                        label: '標記未出席',
+                        active: entry.isNoShow,
+                        activeBg: SeniorTheme.fullBg,
+                        activeFg: SeniorTheme.fullFg,
+                        disabled: isBusy,
+                        onTap: () => _setAttendance(entry, 'no_show'),
+                      ),
+                    ],
                   ),
                 ),
-              ),
+              ],
             ],
-          ),
-          subtitle: Padding(
-            padding: const EdgeInsets.only(top: 4),
-            child: Text(
-              '${entry.email}'
-              '${entry.phoneNumber != null ? "  •  ${entry.phoneNumber}" : ""}\n'
-              '報名時間：${DateFormatters.fullDateTime(entry.enrolledAt)}'
-              '${entry.cancelledAt != null ? "\n取消時間：${DateFormatters.fullDateTime(entry.cancelledAt!)}" : ""}',
-              style: const TextStyle(fontSize: 15, height: 1.4),
-            ),
           ),
         );
       },
@@ -246,10 +336,25 @@ class _RosterDialogState extends State<RosterDialog> {
           'cancelled' => ('取消報名', SeniorTheme.dangerBg, SeniorTheme.dangerFg),
           're_enrolled' => (
               '重新報名',
-              SeniorTheme.enrolledBg,
-              SeniorTheme.enrolledFg
+              SeniorTheme.warningBg,
+              SeniorTheme.warningFg
             ),
-          _ => ('完成報名', SeniorTheme.availableBg, SeniorTheme.availableFg),
+          'checked_in' => (
+              '點名報到',
+              SeniorTheme.availableBg,
+              SeniorTheme.availableFg
+            ),
+          'marked_no_show' => (
+              '標記未出席',
+              SeniorTheme.fullBg,
+              SeniorTheme.fullFg
+            ),
+          'attendance_reset' => (
+              '重設點名',
+              SeniorTheme.fullBg,
+              SeniorTheme.fullFg
+            ),
+          _ => ('完成報名', SeniorTheme.enrolledBg, SeniorTheme.enrolledFg),
         };
 
         return ListTile(
@@ -294,6 +399,47 @@ class _RosterDialogState extends State<RosterDialog> {
   }
 }
 
+class _AttendanceChip extends StatelessWidget {
+  const _AttendanceChip({
+    required this.label,
+    required this.active,
+    required this.activeBg,
+    required this.activeFg,
+    required this.disabled,
+    required this.onTap,
+  });
+
+  final String label;
+  final bool active;
+  final Color activeBg;
+  final Color activeFg;
+  final bool disabled;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return ChoiceChip(
+      label: Text(
+        label,
+        style: TextStyle(
+          fontSize: 14,
+          fontWeight: FontWeight.w800,
+          color: active ? activeFg : SeniorTheme.inkSecondary,
+        ),
+      ),
+      selected: active,
+      showCheckmark: false,
+      selectedColor: activeBg,
+      backgroundColor: SeniorTheme.surface,
+      side: BorderSide(
+        color: active ? activeFg : SeniorTheme.cardBorder,
+        width: active ? 1.8 : 1.2,
+      ),
+      onSelected: disabled ? null : (_) => onTap(),
+    );
+  }
+}
+
 class _FilterTab extends StatelessWidget {
   const _FilterTab({
     required this.label,
@@ -317,7 +463,13 @@ class _FilterTab extends StatelessWidget {
         ),
       ),
       selected: selected,
+      showCheckmark: false,
       selectedColor: SeniorTheme.primary,
+      backgroundColor: SeniorTheme.background,
+      side: BorderSide(
+        color: selected ? SeniorTheme.primary : SeniorTheme.cardBorder,
+        width: 1.4,
+      ),
       onSelected: (_) => onTap(),
     );
   }

@@ -271,7 +271,14 @@ class _VendorDashboardScreenState extends State<VendorDashboardScreen> {
                   ),
                 ),
                 selected: selected,
+                showCheckmark: false,
                 selectedColor: SeniorTheme.primary,
+                backgroundColor: SeniorTheme.surface,
+                side: BorderSide(
+                  color:
+                      selected ? SeniorTheme.primary : SeniorTheme.cardBorder,
+                  width: 1.4,
+                ),
                 onSelected: (_) => setState(() => _selectedStatus = key),
               );
             }).toList(),
@@ -399,7 +406,7 @@ class _VendorDashboardScreenState extends State<VendorDashboardScreen> {
                         color: course.isRejected
                             ? SeniorTheme.dangerBg
                             : (course.isNeedsRevision
-                                ? SeniorTheme.enrolledBg
+                                ? SeniorTheme.warningBg
                                 : SeniorTheme.background),
                         borderRadius: BorderRadius.circular(10),
                       ),
@@ -411,7 +418,7 @@ class _VendorDashboardScreenState extends State<VendorDashboardScreen> {
                           color: course.isRejected
                               ? SeniorTheme.dangerFg
                               : (course.isNeedsRevision
-                                  ? SeniorTheme.enrolledFg
+                                  ? SeniorTheme.warningFg
                                   : SeniorTheme.inkSecondary),
                         ),
                       ),
@@ -522,7 +529,7 @@ class _StatCard extends StatelessWidget {
     return SizedBox(
       width: 225,
       child: Card(
-        color: highlight ? SeniorTheme.enrolledBg : SeniorTheme.surface,
+        color: highlight ? SeniorTheme.warningBg : SeniorTheme.surface,
         child: InkWell(
           borderRadius: BorderRadius.circular(18),
           onTap: onTap,
@@ -533,7 +540,7 @@ class _StatCard extends StatelessWidget {
                 Icon(
                   icon,
                   size: 36,
-                  color: highlight ? SeniorTheme.enrolledFg : SeniorTheme.primary,
+                  color: highlight ? SeniorTheme.warningFg : SeniorTheme.primary,
                 ),
                 const SizedBox(width: 12),
                 Expanded(
@@ -549,7 +556,7 @@ class _StatCard extends StatelessWidget {
                           fontWeight:
                               highlight ? FontWeight.w700 : FontWeight.w400,
                           color: highlight
-                              ? SeniorTheme.enrolledFg
+                              ? SeniorTheme.warningFg
                               : SeniorTheme.inkSecondary,
                         ),
                       ),
@@ -559,7 +566,7 @@ class _StatCard extends StatelessWidget {
                           fontSize: 28,
                           fontWeight: FontWeight.w800,
                           color: highlight
-                              ? SeniorTheme.enrolledFg
+                              ? SeniorTheme.warningFg
                               : SeniorTheme.ink,
                         ),
                       ),
@@ -592,12 +599,12 @@ class _StatusPill extends StatelessWidget {
         fg = SeniorTheme.availableFg;
         label = '已審核發布';
       case 'pending_review':
-        bg = SeniorTheme.enrolledBg;
-        fg = SeniorTheme.enrolledFg;
+        bg = SeniorTheme.warningBg;
+        fg = SeniorTheme.warningFg;
         label = '待審核';
       case 'needs_revision':
-        bg = SeniorTheme.enrolledBg;
-        fg = SeniorTheme.enrolledFg;
+        bg = SeniorTheme.warningBg;
+        fg = SeniorTheme.warningFg;
         label = '需修改';
       case 'rejected':
         bg = SeniorTheme.dangerBg;

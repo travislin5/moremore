@@ -22,6 +22,7 @@ class CourseService {
 
     if (!includeAll) {
       whereClauses.add("c.status = 'published'");
+      whereClauses.add('c.end_time > UTC_TIMESTAMP()');
     }
     if (category != null && category.trim().isNotEmpty && category != '全部') {
       whereClauses.add('c.category = :category');
@@ -267,7 +268,7 @@ class CourseService {
     await _db.transactional((conn) async {
       final courseRes = await conn.execute(
         '''
-        SELECT id, capacity, enrolled_count, status
+        SELECT id, capacity, enrolled_count, status, end_time
         FROM courses
         WHERE id = :courseId
         FOR UPDATE
@@ -283,9 +284,13 @@ class CourseService {
       final status = courseRow['status'] ?? 'cancelled';
       final capacity = int.parse(courseRow['capacity'] ?? '0');
       final enrolledCount = int.parse(courseRow['enrolled_count'] ?? '0');
+      final endTime = parseUtcDateTime(courseRow['end_time']!);
 
       if (status != 'published') {
         throw const ApiException(HttpStatus.conflict, '此課程目前未開放報名。');
+      }
+      if (!endTime.isAfter(DateTime.now().toUtc())) {
+        throw const ApiException(HttpStatus.conflict, '此課程已結束，無法報名。');
       }
 
       final existingEnroll = await conn.execute(
@@ -315,8 +320,11 @@ class CourseService {
           '''
           UPDATE enrollments
           SET status = 'confirmed',
+              attendance_status = 'pending',
               enrolled_at = CURRENT_TIMESTAMP,
-              cancelled_at = NULL
+              cancelled_at = NULL,
+              attended_at = NULL,
+              checked_in_by = NULL
           WHERE id = :id
           ''',
           {'id': enrollmentId},
@@ -379,7 +387,7 @@ class CourseService {
     await _db.transactional((conn) async {
       final courseRes = await conn.execute(
         '''
-        SELECT id, enrolled_count
+        SELECT id, enrolled_count, end_time
         FROM courses
         WHERE id = :courseId
         FOR UPDATE
@@ -391,9 +399,11 @@ class CourseService {
         throw const ApiException(HttpStatus.notFound, '找不到此課程。');
       }
 
+      final endTime = parseUtcDateTime(courseRes.rows.first.assoc()['end_time']!);
+
       final existingEnroll = await conn.execute(
         '''
-        SELECT id, status
+        SELECT id, status, attendance_status
         FROM enrollments
         WHERE user_id = :userId AND course_id = :courseId
         FOR UPDATE
@@ -406,7 +416,15 @@ class CourseService {
         throw const ApiException(HttpStatus.conflict, '您目前沒有報名此課程。');
       }
 
-      final enrollmentId = existingEnroll.rows.first.assoc()['id']!;
+      final enrollRow = existingEnroll.rows.first.assoc();
+      if (enrollRow['attendance_status'] == 'attended') {
+        throw const ApiException(HttpStatus.conflict, '您已完成這堂課程，無法取消報名。');
+      }
+      if (!endTime.isAfter(DateTime.now().toUtc())) {
+        throw const ApiException(HttpStatus.conflict, '此課程已結束，無法取消報名。');
+      }
+
+      final enrollmentId = enrollRow['id']!;
 
       await conn.execute(
         '''
@@ -454,8 +472,10 @@ class CourseService {
       SELECT
         e.id AS enrollment_id,
         e.status AS enrollment_status,
+        e.attendance_status AS attendance_status,
         e.enrolled_at AS enrolled_at,
         e.cancelled_at AS cancelled_at,
+        e.attended_at AS attended_at,
         c.*
       FROM enrollments e
       INNER JOIN courses c ON c.id = e.course_id
@@ -468,6 +488,110 @@ class CourseService {
     return result.rows
         .map((r) => UserEnrollment.fromJoinedRow(r.assoc()))
         .toList();
+  }
+
+  /// Admin check-in: marks a confirmed student as `attended`, `no_show`, or `pending`.
+  Future<RosterEntry> updateAttendance({
+    required String courseId,
+    required String enrollmentId,
+    required String attendanceStatus,
+    required String actorUserId,
+  }) async {
+    if (!const ['pending', 'attended', 'no_show'].contains(attendanceStatus)) {
+      throw const ApiException(
+        HttpStatus.badRequest,
+        'attendanceStatus 必須為 "pending"、"attended" 或 "no_show"。',
+      );
+    }
+
+    await _db.transactional((conn) async {
+      final res = await conn.execute(
+        '''
+        SELECT id, user_id, status
+        FROM enrollments
+        WHERE id = :enrollmentId AND course_id = :courseId
+        FOR UPDATE
+        ''',
+        {'enrollmentId': enrollmentId, 'courseId': courseId},
+      );
+
+      if (res.rows.isEmpty) {
+        throw const ApiException(HttpStatus.notFound, '找不到此筆報名紀錄。');
+      }
+
+      final row = res.rows.first.assoc();
+      if (row['status'] != 'confirmed') {
+        throw const ApiException(HttpStatus.conflict, '已取消報名的學員無法點名。');
+      }
+
+      final targetUserId = row['user_id']!;
+      final attendedAtSql =
+          attendanceStatus == 'attended' ? 'UTC_TIMESTAMP()' : 'NULL';
+      final checkedInBy = attendanceStatus == 'pending' ? null : actorUserId;
+
+      await conn.execute(
+        '''
+        UPDATE enrollments
+        SET attendance_status = :attendanceStatus,
+            attended_at = $attendedAtSql,
+            checked_in_by = :checkedInBy
+        WHERE id = :enrollmentId
+        ''',
+        {
+          'enrollmentId': enrollmentId,
+          'attendanceStatus': attendanceStatus,
+          'checkedInBy': checkedInBy,
+        },
+      );
+
+      final action = switch (attendanceStatus) {
+        'attended' => 'checked_in',
+        'no_show' => 'marked_no_show',
+        _ => 'attendance_reset',
+      };
+
+      await conn.execute(
+        '''
+        INSERT INTO enrollment_events (
+          id, enrollment_id, course_id, user_id, action, actor_user_id
+        ) VALUES (
+          :id, :enrollmentId, :courseId, :userId, :action, :actorUserId
+        )
+        ''',
+        {
+          'id': _uuid.v4(),
+          'enrollmentId': enrollmentId,
+          'courseId': courseId,
+          'userId': targetUserId,
+          'action': action,
+          'actorUserId': actorUserId,
+        },
+      );
+    });
+
+    final updated = await _db.execute(
+      '''
+      SELECT
+        e.id AS enrollment_id,
+        e.status AS enrollment_status,
+        e.attendance_status AS attendance_status,
+        e.enrolled_at AS enrolled_at,
+        e.cancelled_at AS cancelled_at,
+        e.attended_at AS attended_at,
+        u.id AS user_id,
+        u.display_name,
+        u.email,
+        u.phone_number,
+        u.avatar_url
+      FROM enrollments e
+      INNER JOIN users u ON u.id = e.user_id
+      WHERE e.id = :enrollmentId
+      LIMIT 1
+      ''',
+      {'enrollmentId': enrollmentId},
+    );
+
+    return RosterEntry.fromRow(updated.rows.first.assoc());
   }
 
   /// Returns paginated current roster (confirmed + cancelled) and recent audit events.
@@ -491,7 +615,10 @@ class CourseService {
 
     final countsRes = await _db.execute(
       '''
-      SELECT status, COUNT(*) AS cnt
+      SELECT
+        status,
+        SUM(CASE WHEN status = 'confirmed' AND attendance_status = 'attended' THEN 1 ELSE 0 END) AS attended_cnt,
+        COUNT(*) AS cnt
       FROM enrollments
       WHERE course_id = :courseId
       GROUP BY status
@@ -501,11 +628,13 @@ class CourseService {
 
     var confirmedCount = 0;
     var cancelledCount = 0;
+    var attendedCount = 0;
     for (final row in countsRes.rows) {
       final map = row.assoc();
       final cnt = int.tryParse(map['cnt'] ?? '0') ?? 0;
       if (map['status'] == 'confirmed') {
         confirmedCount = cnt;
+        attendedCount = int.tryParse(map['attended_cnt'] ?? '0') ?? 0;
       } else if (map['status'] == 'cancelled') {
         cancelledCount = cnt;
       }
@@ -523,8 +652,10 @@ class CourseService {
       SELECT
         e.id AS enrollment_id,
         e.status AS enrollment_status,
+        e.attendance_status AS attendance_status,
         e.enrolled_at AS enrolled_at,
         e.cancelled_at AS cancelled_at,
+        e.attended_at AS attended_at,
         u.id AS user_id,
         u.display_name,
         u.email,
@@ -563,6 +694,7 @@ class CourseService {
     return CourseRosterResponse(
       confirmedCount: confirmedCount,
       cancelledCount: cancelledCount,
+      attendedCount: attendedCount,
       limit: safeLimit,
       offset: safeOffset,
       entries: rosterRes.rows.map((r) => RosterEntry.fromRow(r.assoc())).toList(),

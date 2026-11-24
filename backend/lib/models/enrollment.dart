@@ -5,18 +5,24 @@ class UserEnrollment {
   const UserEnrollment({
     required this.enrollmentId,
     required this.enrollmentStatus,
+    required this.attendanceStatus,
     required this.enrolledAt,
     required this.course,
     this.cancelledAt,
+    this.attendedAt,
   });
 
   factory UserEnrollment.fromJoinedRow(Map<String, String?> row) {
     return UserEnrollment(
       enrollmentId: row['enrollment_id'] ?? '',
       enrollmentStatus: row['enrollment_status'] ?? 'confirmed',
+      attendanceStatus: row['attendance_status'] ?? 'pending',
       enrolledAt: parseUtcDateTime(row['enrolled_at']!),
       cancelledAt: row['cancelled_at'] != null
           ? parseUtcDateTime(row['cancelled_at']!)
+          : null,
+      attendedAt: row['attended_at'] != null
+          ? parseUtcDateTime(row['attended_at']!)
           : null,
       course: Course.fromRow({
         ...row,
@@ -27,15 +33,19 @@ class UserEnrollment {
 
   final String enrollmentId;
   final String enrollmentStatus;
+  final String attendanceStatus;
   final DateTime enrolledAt;
   final DateTime? cancelledAt;
+  final DateTime? attendedAt;
   final Course course;
 
   Map<String, dynamic> toJson() => {
         'enrollmentId': enrollmentId,
         'status': enrollmentStatus,
+        'attendanceStatus': attendanceStatus,
         'enrolledAt': enrolledAt.toIso8601String(),
         'cancelledAt': cancelledAt?.toIso8601String(),
+        'attendedAt': attendedAt?.toIso8601String(),
         'course': course.toJson(),
       };
 }
@@ -47,8 +57,10 @@ class RosterEntry {
     required this.displayName,
     required this.email,
     required this.status,
+    required this.attendanceStatus,
     required this.enrolledAt,
     this.cancelledAt,
+    this.attendedAt,
     this.phoneNumber,
     this.avatarUrl,
   });
@@ -62,9 +74,13 @@ class RosterEntry {
       phoneNumber: row['phone_number'],
       avatarUrl: row['avatar_url'],
       status: row['enrollment_status'] ?? 'confirmed',
+      attendanceStatus: row['attendance_status'] ?? 'pending',
       enrolledAt: parseUtcDateTime(row['enrolled_at']!),
       cancelledAt: row['cancelled_at'] != null
           ? parseUtcDateTime(row['cancelled_at']!)
+          : null,
+      attendedAt: row['attended_at'] != null
+          ? parseUtcDateTime(row['attended_at']!)
           : null,
     );
   }
@@ -76,8 +92,10 @@ class RosterEntry {
   final String? phoneNumber;
   final String? avatarUrl;
   final String status;
+  final String attendanceStatus;
   final DateTime enrolledAt;
   final DateTime? cancelledAt;
+  final DateTime? attendedAt;
 
   Map<String, dynamic> toJson() => {
         'enrollmentId': enrollmentId,
@@ -87,8 +105,10 @@ class RosterEntry {
         'phoneNumber': phoneNumber,
         'avatarUrl': avatarUrl,
         'status': status,
+        'attendanceStatus': attendanceStatus,
         'enrolledAt': enrolledAt.toIso8601String(),
         'cancelledAt': cancelledAt?.toIso8601String(),
+        'attendedAt': attendedAt?.toIso8601String(),
       };
 }
 
@@ -138,6 +158,7 @@ class CourseRosterResponse {
   const CourseRosterResponse({
     required this.confirmedCount,
     required this.cancelledCount,
+    required this.attendedCount,
     required this.limit,
     required this.offset,
     required this.entries,
@@ -146,6 +167,7 @@ class CourseRosterResponse {
 
   final int confirmedCount;
   final int cancelledCount;
+  final int attendedCount;
   final int limit;
   final int offset;
   final List<RosterEntry> entries;
@@ -154,6 +176,7 @@ class CourseRosterResponse {
   Map<String, dynamic> toJson() => {
         'confirmedCount': confirmedCount,
         'cancelledCount': cancelledCount,
+        'attendedCount': attendedCount,
         'totalCount': confirmedCount + cancelledCount,
         'limit': limit,
         'offset': offset,
