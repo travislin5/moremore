@@ -17,19 +17,16 @@ class AuthController extends ChangeNotifier {
   String? _token;
   AppUser? _user;
   bool _initialized = false;
-  bool _viewingPublicAsAdmin = false;
+  bool _didInitialAdminRedirect = false;
 
   String? get token => _token;
   AppUser? get user => _user;
   bool get isAuthenticated => _token != null && _user != null;
   bool get isInitialized => _initialized;
-  bool get viewingPublicAsAdmin => _viewingPublicAsAdmin;
+  bool get didInitialAdminRedirect => _didInitialAdminRedirect;
 
-  void setViewingPublicAsAdmin(bool value) {
-    if (_viewingPublicAsAdmin != value) {
-      _viewingPublicAsAdmin = value;
-      notifyListeners();
-    }
+  void markInitialAdminRedirectDone() {
+    _didInitialAdminRedirect = true;
   }
 
   Future<void> restoreSession() async {
@@ -59,15 +56,21 @@ class AuthController extends ChangeNotifier {
     await _saveSession(res);
   }
 
-  Future<void> googleLogin(String idToken) async {
-    final res = await api.googleLogin(idToken);
+  Future<void> googleLogin({
+    String? idToken,
+    String? accessToken,
+  }) async {
+    final res = await api.googleLogin(
+      idToken: idToken,
+      accessToken: accessToken,
+    );
     await _saveSession(res);
   }
 
   Future<void> logout() async {
     _token = null;
     _user = null;
-    _viewingPublicAsAdmin = false;
+    _didInitialAdminRedirect = false;
     api.setToken(null);
     await GoogleSignInService.instance.signOut();
     final prefs = await SharedPreferences.getInstance();
@@ -79,7 +82,6 @@ class AuthController extends ChangeNotifier {
   Future<void> _saveSession(AuthResponse res) async {
     _token = res.token;
     _user = res.user;
-    _viewingPublicAsAdmin = false;
     api.setToken(_token);
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString(_tokenKey, res.token);

@@ -105,12 +105,19 @@ class ApiClient {
     });
   }
 
-  Future<AuthResponse> googleLogin(String idToken) {
+  Future<AuthResponse> googleLogin({
+    String? idToken,
+    String? accessToken,
+  }) {
     return _safeCall(() async {
       final res = await _http.post(
         _uri('/auth/google'),
         headers: _headers(),
-        body: jsonEncode({'idToken': idToken}),
+        body: jsonEncode({
+          if (idToken != null && idToken.isNotEmpty) 'idToken': idToken,
+          if (accessToken != null && accessToken.isNotEmpty)
+            'accessToken': accessToken,
+        }),
       );
       final data = _decode(res) as Map<String, dynamic>;
       return AuthResponse(

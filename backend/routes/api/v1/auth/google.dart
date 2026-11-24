@@ -11,9 +11,13 @@ Future<Response> onRequest(RequestContext context) {
     }
 
     final body = await parseJsonBody(context.request);
-    final idToken = (body['idToken'] as String?) ?? '';
+    final idToken = (body['idToken'] as String?)?.trim();
+    final accessToken = (body['accessToken'] as String?)?.trim();
 
-    final result = await context.read<AuthService>().googleLogin(idToken);
+    final result = await context.read<AuthService>().googleLogin(
+          idToken: idToken,
+          accessToken: accessToken,
+        );
     return jsonOk(result.toJson());
   });
 }

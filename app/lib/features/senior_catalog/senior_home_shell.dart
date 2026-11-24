@@ -46,7 +46,12 @@ class _SeniorHomeShellState extends State<SeniorHomeShell> {
         ),
       ),
     );
-    if (loggedIn == true) {
+    if (loggedIn == true && mounted) {
+      if (widget.auth.user?.isVendorAdmin ?? false) {
+        widget.auth.markInitialAdminRedirectDone();
+        Navigator.of(context).pushReplacementNamed('/admin');
+        return;
+      }
       _triggerRefresh();
     }
   }
@@ -100,13 +105,13 @@ class _SeniorHomeShellState extends State<SeniorHomeShell> {
                                   Container(
                                     padding: const EdgeInsets.all(7),
                                     decoration: BoxDecoration(
-                                      color: SeniorTheme.primarySoft,
+                                      color: SeniorTheme.primary,
                                       borderRadius: BorderRadius.circular(11),
                                     ),
                                     child: const Icon(
                                       Icons.wb_sunny_rounded,
-                                      size: 22,
-                                      color: SeniorTheme.primary,
+                                      size: 20,
+                                      color: Colors.white,
                                     ),
                                   ),
                                   const SizedBox(width: 10),
@@ -138,8 +143,8 @@ class _SeniorHomeShellState extends State<SeniorHomeShell> {
                                     _HeaderPillButton(
                                       icon: Icons.dashboard_rounded,
                                       label: '後台',
-                                      onTap: () => widget.auth
-                                          .setViewingPublicAsAdmin(false),
+                                      onTap: () => Navigator.of(context)
+                                          .pushReplacementNamed('/admin'),
                                     ),
                                   if (user == null)
                                     _HeaderPillButton(
@@ -266,7 +271,7 @@ class _HeaderPillButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final bg = primary ? SeniorTheme.primary : const Color(0xFFF4F4F5);
+    final bg = primary ? SeniorTheme.primary : SeniorTheme.background;
     final fg = primary ? Colors.white : SeniorTheme.ink;
 
     return Material(

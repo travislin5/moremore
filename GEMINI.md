@@ -51,7 +51,7 @@ All UI copy for the Senior Learner experience is in **Traditional Chinese (繁�
 
 - **Typography**: Body text **18–20sp**, section/page headers **24–30sp**. Never use tiny captions (< 16sp) on senior-facing screens.
 - **Touch Targets**: Minimum **56dp height** for all primary buttons, action controls, and interactive cards.
-- **Contrast & Status Bands**: High-contrast WCAG AAA palette (`#0B5D56` emerald primary, `#0F172A` ink on warm `#F4F1EA` canvas + crisp bordered `#FFFFFF` cards). Use full-width semantic color bands across cards (Green = Open, Royal Blue = Enrolled, Amber = Low Seats, Slate = Full, Red = Cancelled) paired with icons and concise labels.
+- **Contrast & Status Bands**: Soft Cornflower Blue (`#3B78B8`) + Soft Dusk Lavender (`#7D6BA8` on `#F3F0F9`, `3.5px` enrolled border) palette on crisp airy off-white (`#F7F9FC`) + `#FFFFFF` cards. Distinct soft-saturation category pills (`SeniorTheme.categoryStyle`), solid `#2E7D5B` green `免費` tag, and solid `#4B5563` dark-grey paid price tag.
 - **System Font Scale Resilience**: Combine OS `MediaQuery.textScaler` with the in-app **標準 / 大字 / 特大** toggle, safely clamped to `1.0x–1.45x` so text stays huge without breaking into 1-char vertical columns. Never put fixed heights around text/chips, keep labels concise (e.g., 「找課程」/「我的課」), and **stack confirmation dialog buttons vertically at full width** (never side-by-side) to prevent overlap and accidental taps.
 - **Interaction Safety**:
   - **Guest Browsing First (Mobile)**: Seniors do NOT need to log in to browse the course catalog or read course details. Prompt login only when they tap **「立即一鍵報名」** or visit **「我的課程」**.

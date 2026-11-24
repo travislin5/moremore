@@ -40,12 +40,56 @@
 
   <!-- Google Sign-In Web OAuth Client ID (replace with your Client ID from Google Cloud Console) -->
   <meta name="google-signin-client_id" content="392926494921-9g68g028t84qpslm55a4u9090o2n1r58.apps.googleusercontent.com">
+  <script src="https://accounts.google.com/gsi/client" async defer></script>
+  <script>
+    window.startGoogleWebLogin = function (clientId, onSuccess, onError) {
+      var resolvedId = clientId;
+      if (!resolvedId) {
+        var meta = document.querySelector('meta[name="google-signin-client_id"]');
+        resolvedId = meta ? meta.getAttribute('content') : '';
+      }
+      if (!resolvedId) {
+        onError('Google Client ID 尚未設定。');
+        return;
+      }
+      if (!window.google || !window.google.accounts || !window.google.accounts.oauth2) {
+        onError('Google 登入服務仍在載入中，請稍後再試一次。');
+        return;
+      }
+      try {
+        var client = window.google.accounts.oauth2.initTokenClient({
+          client_id: resolvedId,
+          scope: 'openid email profile',
+          callback: function (resp) {
+            if (resp && resp.access_token) {
+              onSuccess(resp.access_token);
+            } else {
+              onError((resp && (resp.error_description || resp.error)) || 'cancelled');
+            }
+          },
+          error_callback: function (err) {
+            onError((err && (err.type || err.message)) || 'popup_closed');
+          },
+        });
+        client.requestAccessToken({ prompt: 'select_account' });
+      } catch (e) {
+        onError(String(e));
+      }
+    };
+  </script>
 
   <!-- Favicon -->
   <link rel="icon" type="image/png" href="favicon.png"/>
 
   <title>樂齡學堂</title>
   <link rel="manifest" href="manifest.json">
+  <style>
+    flt-platform-view,
+    flt-platform-view iframe {
+      pointer-events: auto;
+      touch-action: manipulation;
+    }
+  </style>
 </head>
 <body>
   <!--

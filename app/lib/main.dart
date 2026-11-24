@@ -98,10 +98,19 @@ class _PublicRouteGate extends StatelessWidget {
             body: Center(child: CircularProgressIndicator()),
           );
         }
+        // On first app boot with an existing admin session, navigate to real /#/admin URL.
         if (auth.isAuthenticated &&
             (auth.user?.isVendorAdmin ?? false) &&
-            !auth.viewingPublicAsAdmin) {
-          return VendorDashboardScreen(auth: auth);
+            !auth.didInitialAdminRedirect) {
+          auth.markInitialAdminRedirectDone();
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (context.mounted) {
+              Navigator.of(context).pushReplacementNamed('/admin');
+            }
+          });
+          return const Scaffold(
+            body: Center(child: CircularProgressIndicator()),
+          );
         }
         return SeniorHomeShell(auth: auth, fontScale: fontScale);
       },
@@ -131,9 +140,7 @@ class _AdminRouteGate extends StatelessWidget {
         if (!auth.isAuthenticated || !(auth.user?.isVendorAdmin ?? false)) {
           return LoginScreen(auth: auth, adminOnly: true);
         }
-        if (auth.viewingPublicAsAdmin) {
-          return SeniorHomeShell(auth: auth, fontScale: fontScale);
-        }
+        auth.markInitialAdminRedirectDone();
         return VendorDashboardScreen(auth: auth);
       },
     );

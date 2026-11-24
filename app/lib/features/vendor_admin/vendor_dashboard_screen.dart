@@ -206,7 +206,10 @@ class _VendorDashboardScreenState extends State<VendorDashboardScreen> {
         actions: [
           IconButton(
             tooltip: '查看公開課程頁',
-            onPressed: () => widget.auth.setViewingPublicAsAdmin(true),
+            onPressed: () {
+              widget.auth.markInitialAdminRedirectDone();
+              Navigator.of(context).pushReplacementNamed('/');
+            },
             icon: const Icon(Icons.public_rounded, size: 26),
           ),
           IconButton(
@@ -215,7 +218,11 @@ class _VendorDashboardScreenState extends State<VendorDashboardScreen> {
             icon: const Icon(Icons.refresh_rounded, size: 26),
           ),
           TextButton.icon(
-            onPressed: () => widget.auth.logout(),
+            onPressed: () async {
+              await widget.auth.logout();
+              if (!context.mounted) return;
+              Navigator.of(context).pushReplacementNamed('/');
+            },
             icon: const Icon(Icons.logout_rounded),
             label: const Text('登出', style: TextStyle(fontSize: 17)),
           ),
@@ -235,7 +242,10 @@ class _VendorDashboardScreenState extends State<VendorDashboardScreen> {
                 label: const Text('上傳課程'),
               ),
               OutlinedButton.icon(
-                onPressed: () => widget.auth.setViewingPublicAsAdmin(true),
+                onPressed: () {
+                  widget.auth.markInitialAdminRedirectDone();
+                  Navigator.of(context).pushReplacementNamed('/');
+                },
                 icon: const Icon(Icons.public_rounded),
                 label: const Text('查看公開課程頁'),
               ),
@@ -277,27 +287,39 @@ class _VendorDashboardScreenState extends State<VendorDashboardScreen> {
             children: _statusFilters.map((entry) {
               final (key, label) = entry;
               final selected = _selectedStatus == key;
-              return ChoiceChip(
-                label: Text(
-                  key == 'pending_review' && pendingCount > 0
-                      ? '$label ($pendingCount)'
-                      : label,
-                  style: TextStyle(
-                    fontSize: 16,
-                    fontWeight: FontWeight.w700,
-                    color: selected ? Colors.white : SeniorTheme.ink,
+              return Material(
+                color: selected ? SeniorTheme.primary : SeniorTheme.surface,
+                borderRadius: BorderRadius.circular(999),
+                child: InkWell(
+                  borderRadius: BorderRadius.circular(999),
+                  onTap: () => setState(() => _selectedStatus = key),
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 16,
+                      vertical: 9,
+                    ),
+                    decoration: BoxDecoration(
+                      borderRadius: BorderRadius.circular(999),
+                      border: Border.all(
+                        color: selected
+                            ? SeniorTheme.primary
+                            : SeniorTheme.cardBorder,
+                        width: 1.2,
+                      ),
+                    ),
+                    child: Text(
+                      key == 'pending_review' && pendingCount > 0
+                          ? '$label ($pendingCount)'
+                          : label,
+                      style: TextStyle(
+                        fontSize: 15,
+                        height: 1.2,
+                        fontWeight: FontWeight.w700,
+                        color: selected ? Colors.white : SeniorTheme.ink,
+                      ),
+                    ),
                   ),
                 ),
-                selected: selected,
-                showCheckmark: false,
-                selectedColor: SeniorTheme.primary,
-                backgroundColor: SeniorTheme.surface,
-                side: BorderSide(
-                  color:
-                      selected ? SeniorTheme.primary : SeniorTheme.cardBorder,
-                  width: 1.4,
-                ),
-                onSelected: (_) => setState(() => _selectedStatus = key),
               );
             }).toList(),
           ),
@@ -349,71 +371,42 @@ class _VendorDashboardScreenState extends State<VendorDashboardScreen> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Wrap(
-                    spacing: 10,
-                    runSpacing: 8,
-                    crossAxisAlignment: WrapCrossAlignment.center,
-                    children: [
-                      _StatusPill(status: course.status),
-                      Chip(
-                        label: Text(
-                          course.category,
-                          style: const TextStyle(
-                            fontSize: 15,
-                            fontWeight: FontWeight.w700,
+                  Builder(
+                    builder: (context) {
+                      final (catBg, catFg, _, _) =
+                          SeniorTheme.categoryStyle(course.category);
+                      return Wrap(
+                        spacing: 8,
+                        runSpacing: 8,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: [
+                          _StatusPill(status: course.status),
+                          _MetaPill(
+                            label: course.category,
+                            backgroundColor: catBg,
+                            foregroundColor: catFg,
                           ),
-                        ),
-                        backgroundColor: SeniorTheme.background,
-                      ),
-                      Chip(
-                        label: Text(
-                          '報名：${course.enrolledCount} / ${course.capacity} 人',
-                          style: const TextStyle(
-                            fontSize: 15,
-                            fontWeight: FontWeight.w700,
+                          _MetaPill(
+                            label:
+                                '報名：${course.enrolledCount} / ${course.capacity} 人',
                           ),
-                        ),
-                        backgroundColor: SeniorTheme.background,
-                      ),
-                      Chip(
-                        label: Text(
-                          course.isRecurring
-                              ? '期課・共 ${course.totalSessions} 堂'
-                              : '單次課程',
-                          style: const TextStyle(
-                            fontSize: 15,
-                            fontWeight: FontWeight.w700,
+                          _MetaPill(
+                            label: course.isRecurring
+                                ? '期課・共 ${course.totalSessions} 堂'
+                                : '單次課程',
                           ),
-                        ),
-                        backgroundColor: SeniorTheme.background,
-                      ),
-                      if (course.revisionNumber > 1)
-                        Chip(
-                          label: Text(
-                            '第 ${course.revisionNumber} 版',
-                            style: const TextStyle(
-                              fontSize: 14,
-                              fontWeight: FontWeight.w700,
-                            ),
+                          if (course.revisionNumber > 1)
+                            _MetaPill(label: '第 ${course.revisionNumber} 版'),
+                          _MetaPill(
+                            label: course.priceLabel,
+                            backgroundColor: course.isFree
+                                ? const Color(0xFF2E7D5B)
+                                : const Color(0xFF4B5563),
+                            foregroundColor: Colors.white,
                           ),
-                          backgroundColor: SeniorTheme.background,
-                        ),
-                      Chip(
-                        label: Text(
-                          course.priceLabel,
-                          style: TextStyle(
-                            fontSize: 15,
-                            fontWeight: FontWeight.w800,
-                            color: course.isFree
-                                ? SeniorTheme.availableFg
-                                : SeniorTheme.primaryDark,
-                          ),
-                        ),
-                        backgroundColor: course.isFree
-                            ? SeniorTheme.availableBg
-                            : SeniorTheme.primarySoft,
-                      ),
-                    ],
+                        ],
+                      );
+                    },
                   ),
                   const SizedBox(height: 10),
                   Text(
@@ -710,7 +703,7 @@ class _StatusPill extends StatelessWidget {
     }
 
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
       decoration: BoxDecoration(
         color: bg,
         borderRadius: BorderRadius.circular(999),
@@ -718,9 +711,43 @@ class _StatusPill extends StatelessWidget {
       child: Text(
         label,
         style: TextStyle(
-          fontSize: 15,
-          fontWeight: FontWeight.w700,
+          fontSize: 14,
+          height: 1.2,
+          fontWeight: FontWeight.w800,
           color: fg,
+        ),
+      ),
+    );
+  }
+}
+
+class _MetaPill extends StatelessWidget {
+  const _MetaPill({
+    required this.label,
+    this.backgroundColor,
+    this.foregroundColor,
+  });
+
+  final String label;
+  final Color? backgroundColor;
+  final Color? foregroundColor;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+      decoration: BoxDecoration(
+        color: backgroundColor ?? SeniorTheme.background,
+        borderRadius: BorderRadius.circular(999),
+        border: Border.all(color: SeniorTheme.border, width: 1),
+      ),
+      child: Text(
+        label,
+        style: TextStyle(
+          fontSize: 14,
+          height: 1.2,
+          fontWeight: FontWeight.w700,
+          color: foregroundColor ?? SeniorTheme.ink,
         ),
       ),
     );

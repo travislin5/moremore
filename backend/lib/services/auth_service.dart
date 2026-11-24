@@ -124,46 +124,114 @@ class AuthService {
     return AuthResult(token: signToken(user), user: user);
   }
 
-  /// Verifies a Google ID token via Google tokeninfo and upserts the user.
-  Future<AuthResult> googleLogin(String idToken) async {
-    if (idToken.trim().isEmpty) {
-      throw const ApiException(HttpStatus.badRequest, 'idToken is required.');
-    }
+  /// Verifies a Google ID token (native) or OAuth2 access token (web popup)
+  /// and upserts the user.
+  Future<AuthResult> googleLogin({
+    String? idToken,
+    String? accessToken,
+  }) async {
+    final trimmedIdToken = idToken?.trim() ?? '';
+    final trimmedAccessToken = accessToken?.trim() ?? '';
 
-    final uri = Uri.https(
-      'oauth2.googleapis.com',
-      '/tokeninfo',
-      {'id_token': idToken.trim()},
-    );
-    final res = await http.get(uri);
-    if (res.statusCode != HttpStatus.ok) {
+    if (trimmedIdToken.isEmpty && trimmedAccessToken.isEmpty) {
       throw const ApiException(
-        HttpStatus.unauthorized,
-        'Google token verification failed.',
+        HttpStatus.badRequest,
+        'idToken or accessToken is required.',
       );
     }
 
-    final payload = jsonDecode(res.body) as Map<String, dynamic>;
-    final aud = payload['aud'] as String?;
-    if (_env.googleClientId.isNotEmpty && aud != _env.googleClientId) {
-      throw const ApiException(
-        HttpStatus.unauthorized,
-        'Google token audience mismatch.',
-      );
-    }
+    String? googleId;
+    String? email;
+    String? name;
+    String? picture;
 
-    final emailVerified = payload['email_verified'];
-    if (emailVerified != true && emailVerified != 'true') {
-      throw const ApiException(
-        HttpStatus.unauthorized,
-        'Google 帳號的 Email 尚未完成驗證。',
+    if (trimmedIdToken.isNotEmpty) {
+      final uri = Uri.https(
+        'oauth2.googleapis.com',
+        '/tokeninfo',
+        {'id_token': trimmedIdToken},
       );
-    }
+      final res = await http.get(uri);
+      if (res.statusCode != HttpStatus.ok) {
+        throw const ApiException(
+          HttpStatus.unauthorized,
+          'Google token verification failed.',
+        );
+      }
 
-    final googleId = payload['sub'] as String?;
-    final email = (payload['email'] as String?)?.toLowerCase();
-    final name = (payload['name'] as String?)?.trim();
-    final picture = payload['picture'] as String?;
+      final payload = jsonDecode(res.body) as Map<String, dynamic>;
+      final aud = payload['aud'] as String?;
+      if (_env.googleClientId.isNotEmpty && aud != _env.googleClientId) {
+        throw const ApiException(
+          HttpStatus.unauthorized,
+          'Google token audience mismatch.',
+        );
+      }
+
+      final emailVerified = payload['email_verified'];
+      if (emailVerified != true && emailVerified != 'true') {
+        throw const ApiException(
+          HttpStatus.unauthorized,
+          'Google 帳號的 Email 尚未完成驗證。',
+        );
+      }
+
+      googleId = payload['sub'] as String?;
+      email = (payload['email'] as String?)?.toLowerCase();
+      name = (payload['name'] as String?)?.trim();
+      picture = payload['picture'] as String?;
+    } else {
+      // 1. Verify token audience belongs to this app.
+      final infoUri = Uri.https(
+        'oauth2.googleapis.com',
+        '/tokeninfo',
+        {'access_token': trimmedAccessToken},
+      );
+      final infoRes = await http.get(infoUri);
+      if (infoRes.statusCode != HttpStatus.ok) {
+        throw const ApiException(
+          HttpStatus.unauthorized,
+          'Google access token verification failed.',
+        );
+      }
+      final tokenInfo = jsonDecode(infoRes.body) as Map<String, dynamic>;
+      final aud = (tokenInfo['aud'] ?? tokenInfo['azp']) as String?;
+      if (_env.googleClientId.isNotEmpty && aud != _env.googleClientId) {
+        throw const ApiException(
+          HttpStatus.unauthorized,
+          'Google token audience mismatch.',
+        );
+      }
+
+      // 2. Fetch verified user profile (sub, email, name, picture).
+      final userInfoUri = Uri.https(
+        'www.googleapis.com',
+        '/oauth2/v3/userinfo',
+      );
+      final profileRes = await http.get(
+        userInfoUri,
+        headers: {'Authorization': 'Bearer $trimmedAccessToken'},
+      );
+      if (profileRes.statusCode != HttpStatus.ok) {
+        throw const ApiException(
+          HttpStatus.unauthorized,
+          'Unable to fetch Google account profile.',
+        );
+      }
+      final profile = jsonDecode(profileRes.body) as Map<String, dynamic>;
+      final emailVerified = profile['email_verified'];
+      if (emailVerified != true && emailVerified != 'true') {
+        throw const ApiException(
+          HttpStatus.unauthorized,
+          'Google 帳號的 Email 尚未完成驗證。',
+        );
+      }
+
+      googleId = profile['sub'] as String?;
+      email = (profile['email'] as String?)?.toLowerCase();
+      name = (profile['name'] as String?)?.trim();
+      picture = profile['picture'] as String?;
+    }
 
     if (googleId == null || email == null) {
       throw const ApiException(

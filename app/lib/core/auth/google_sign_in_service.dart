@@ -28,6 +28,14 @@ class GoogleSignInService {
   }
 
   Future<void> _init() async {
+    // On Web, we use the native Flutter button + Google Identity Services OAuth2
+    // popup (window.startGoogleWebLogin) so mobile browsers and DevTools touch
+    // mode work reliably without cross-origin iframe click issues.
+    if (kIsWeb) {
+      _initialized = true;
+      return;
+    }
+
     final clientId =
         AppConfig.googleClientId.isNotEmpty ? AppConfig.googleClientId : null;
 
@@ -64,7 +72,7 @@ class GoogleSignInService {
   }
 
   Future<void> signOut() async {
-    if (!_initialized) return;
+    if (!_initialized || kIsWeb) return;
     try {
       await GoogleSignIn.instance.signOut();
     } catch (_) {

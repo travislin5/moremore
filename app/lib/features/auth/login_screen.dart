@@ -82,14 +82,42 @@ class _LoginScreenState extends State<LoginScreen> {
     }
   }
 
-  Future<void> _handleGoogleIdToken(String idToken) async {
+  Future<void> _handleGoogleIdToken(String idToken) {
+    return _completeGoogleLogin(idToken: idToken);
+  }
+
+  Future<void> _handleGoogleAccessToken(String accessToken) {
+    return _completeGoogleLogin(accessToken: accessToken);
+  }
+
+  void _handleGoogleWebError(String error) {
+    if (!mounted) return;
+    if (error == 'popup_closed' || error == 'cancelled') {
+      setState(() => _loading = false);
+      return;
+    }
+    setState(() {
+      _loading = false;
+      _error = error == 'popup_failed_to_open'
+          ? '瀏覽器封鎖了 Google 登入視窗，請允許彈出式視窗後再試一次。'
+          : 'Google 登入失敗：$error';
+    });
+  }
+
+  Future<void> _completeGoogleLogin({
+    String? idToken,
+    String? accessToken,
+  }) async {
     if (_loading) return;
     setState(() {
       _loading = true;
       _error = null;
     });
     try {
-      await widget.auth.googleLogin(idToken);
+      await widget.auth.googleLogin(
+        idToken: idToken,
+        accessToken: accessToken,
+      );
       if (widget.adminOnly && !(widget.auth.user?.isVendorAdmin ?? false)) {
         final email = widget.auth.user?.email ?? '';
         await widget.auth.logout();
@@ -149,43 +177,48 @@ class _LoginScreenState extends State<LoginScreen> {
     }
   }
 
+  void _handleBackToHome() {
+    if (widget.isModal) {
+      Navigator.of(context).pop(false);
+    } else {
+      Navigator.of(context).pushReplacementNamed('/');
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final textTheme = Theme.of(context).textTheme;
 
     return Scaffold(
-      appBar: widget.isModal
-          ? AppBar(
-              title: const Text('登入帳號'),
-              leading: IconButton(
-                icon: const Icon(Icons.close_rounded, size: 30),
-                onPressed: () => Navigator.of(context).pop(false),
-              ),
-            )
-          : null,
+      appBar: AppBar(
+        title: const Text('登入帳號'),
+        leading: IconButton(
+          icon: const Icon(Icons.arrow_back_rounded, size: 28),
+          tooltip: '返回首頁',
+          onPressed: _loading ? null : _handleBackToHome,
+        ),
+      ),
       body: SafeArea(
         child: Center(
           child: SingleChildScrollView(
-            padding: const EdgeInsets.all(24),
+            padding: const EdgeInsets.all(16),
             child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 460),
+              constraints: const BoxConstraints(maxWidth: 440),
               child: Card(
                 child: Padding(
-                  padding: const EdgeInsets.all(28),
+                  padding: const EdgeInsets.all(22),
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      Icon(
-                        widget.adminOnly
-                            ? Icons.admin_panel_settings_rounded
-                            : Icons.school_rounded,
+                      const Icon(
+                        Icons.school_rounded,
                         size: 64,
                         color: SeniorTheme.primary,
                       ),
                       const SizedBox(height: 16),
                       Text(
-                        widget.adminOnly ? '樂齡學堂 管理後台' : '樂齡學堂',
+                        '樂齡學堂',
                         textAlign: TextAlign.center,
                         style: textTheme.headlineLarge,
                       ),
@@ -193,7 +226,7 @@ class _LoginScreenState extends State<LoginScreen> {
                       Text(
                         widget.promptMessage ??
                             (widget.adminOnly
-                                ? '請使用授權的管理員 Google 帳號登入'
+                                ? '請使用授權的管理員 Google 帳號登入後台'
                                 : '使用 Google 帳號快速登入或註冊，即可報名課程'),
                         textAlign: TextAlign.center,
                         style: textTheme.bodyMedium,
@@ -221,6 +254,8 @@ class _LoginScreenState extends State<LoginScreen> {
                         GoogleSignInButton(
                           disabled: _loading,
                           onMobilePressed: _handleMobileGoogleTap,
+                          onWebAccessToken: _handleGoogleAccessToken,
+                          onWebError: _handleGoogleWebError,
                         )
                       else if (_googleInitError != null)
                         Container(
@@ -277,20 +312,15 @@ class _LoginScreenState extends State<LoginScreen> {
                           ),
                         ),
                       ],
-                      if (widget.adminOnly) ...[
-                        const SizedBox(height: 14),
-                        TextButton.icon(
-                          onPressed: _loading
-                              ? null
-                              : () => Navigator.of(context)
-                                  .pushReplacementNamed('/'),
-                          icon: const Icon(Icons.arrow_back_rounded),
-                          label: const Text(
-                            '返回公開課程頁面',
-                            style: TextStyle(fontSize: 17),
-                          ),
+                      const SizedBox(height: 14),
+                      TextButton.icon(
+                        onPressed: _loading ? null : _handleBackToHome,
+                        icon: const Icon(Icons.arrow_back_rounded),
+                        label: const Text(
+                          '返回首頁',
+                          style: TextStyle(fontSize: 17),
                         ),
-                      ],
+                      ),
                       if (_loading) ...[
                         const SizedBox(height: 20),
                         const Center(child: CircularProgressIndicator()),

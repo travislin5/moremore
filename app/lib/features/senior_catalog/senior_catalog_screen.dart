@@ -107,10 +107,12 @@ class _SeniorCatalogScreenState extends State<SeniorCatalogScreen> {
                 children: _categories.map((entry) {
                   final (dbValue, shortLabel) = entry;
                   final selected = dbValue == _selectedCategory;
+                  final (catBg, catFg, catSolid, catIcon) =
+                      SeniorTheme.categoryStyle(dbValue);
                   return Padding(
                     padding: const EdgeInsets.only(right: 12),
                     child: Material(
-                      color: selected ? SeniorTheme.ink : SeniorTheme.surface,
+                      color: selected ? catSolid : catBg,
                       borderRadius: BorderRadius.circular(999),
                       child: InkWell(
                         borderRadius: BorderRadius.circular(999),
@@ -120,25 +122,34 @@ class _SeniorCatalogScreenState extends State<SeniorCatalogScreen> {
                         },
                         child: Container(
                           padding: const EdgeInsets.symmetric(
-                            horizontal: 22,
-                            vertical: 12,
+                            horizontal: 18,
+                            vertical: 11,
                           ),
                           decoration: BoxDecoration(
                             borderRadius: BorderRadius.circular(999),
                             border: Border.all(
-                              color: selected
-                                  ? SeniorTheme.ink
-                                  : SeniorTheme.border,
-                              width: 1.2,
+                              color: selected ? catSolid : catFg.withOpacity(0.28),
+                              width: 1.4,
                             ),
                           ),
-                          child: Text(
-                            shortLabel,
-                            style: TextStyle(
-                              fontSize: 18,
-                              fontWeight: FontWeight.w700,
-                              color: selected ? Colors.white : SeniorTheme.ink,
-                            ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(
+                                catIcon,
+                                size: 19,
+                                color: selected ? Colors.white : catFg,
+                              ),
+                              const SizedBox(width: 6),
+                              Text(
+                                shortLabel,
+                                style: TextStyle(
+                                  fontSize: 18,
+                                  fontWeight: FontWeight.w800,
+                                  color: selected ? Colors.white : catFg,
+                                ),
+                              ),
+                            ],
                           ),
                         ),
                       ),
@@ -220,9 +231,11 @@ class _SeniorCatalogScreenState extends State<SeniorCatalogScreen> {
         separatorBuilder: (_, __) => const SizedBox(height: 22),
         itemBuilder: (context, index) {
           final course = _courses[index];
-          return _MagazineCourseCard(
-            course: course,
-            onTap: () => _openDetail(course),
+          return RepaintBoundary(
+            child: _MagazineCourseCard(
+              course: course,
+              onTap: () => _openDetail(course),
+            ),
           );
         },
       ),
@@ -251,12 +264,12 @@ class _MagazineCourseCard extends StatelessWidget {
     final (pillBg, pillFg, pillIcon, pillText, barColor, ctaText) =
         course.isEnrolled
             ? (
-                SeniorTheme.enrolledBg,
-                SeniorTheme.enrolledFg,
+                SeniorTheme.enrolledAccent, // Crisp iOS Green solid pill
+                Colors.white,
                 Icons.check_circle_rounded,
                 '您已報名',
-                SeniorTheme.enrolledFg,
-                '查看報名詳情',
+                SeniorTheme.enrolledAccent,
+                '已報名・查看詳情',
               )
             : course.isFull
                 ? (
@@ -273,15 +286,15 @@ class _MagazineCourseCard extends StatelessWidget {
                         SeniorTheme.warningFg,
                         Icons.local_fire_department_rounded,
                         '剩 ${course.remainingSeats} 名額',
-                        const Color(0xFFD97706),
+                        const Color(0xFFFF9500),
                         '看詳情・報名',
                       )
                     : (
-                        SeniorTheme.availableBg,
-                        SeniorTheme.availableFg,
+                        Colors.white.withOpacity(0.94),
+                        SeniorTheme.primary,
                         Icons.event_seat_rounded,
                         '可報名・剩 ${course.remainingSeats} 名',
-                        SeniorTheme.availableFg,
+                        SeniorTheme.primary,
                         '看詳情・報名',
                       );
 
@@ -290,61 +303,96 @@ class _MagazineCourseCard extends StatelessWidget {
         : 0.0;
 
     return Card(
+      color: SeniorTheme.surface,
       clipBehavior: Clip.antiAlias,
-      elevation: 2,
+      elevation: course.isEnrolled ? 2 : 0,
       shadowColor: Colors.black12,
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(20),
-        side: const BorderSide(color: SeniorTheme.border, width: 1),
+        borderRadius: BorderRadius.circular(18),
+        side: BorderSide(
+          color: course.isEnrolled
+              ? SeniorTheme.enrolledAccent
+              : SeniorTheme.border,
+          width: course.isEnrolled ? 3.5 : 1,
+        ),
       ),
       child: InkWell(
         onTap: onTap,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            // Cover photo with ONE crisp status pill
+            // Cheerful light mint confirmation ribbon ONLY on enrolled courses
+            if (course.isEnrolled)
+              Container(
+                color: SeniorTheme.enrolledBg,
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+                child: const Row(
+                  children: [
+                    Icon(
+                      Icons.check_circle_rounded,
+                      size: 22,
+                      color: SeniorTheme.enrolledAccent,
+                    ),
+                    SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        '您已報名這堂課',
+                        style: TextStyle(
+                          fontSize: 17,
+                          fontWeight: FontWeight.w800,
+                          color: SeniorTheme.enrolledFg,
+                          height: 1.2,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            // Cover photo with ONE crisp status pill (hidden if enrolled ribbon is shown)
             Stack(
               children: [
                 _CoverVisual(
                   imageUrl: course.coverImageUrl,
                   category: course.category,
                 ),
-                Positioned(
-                  top: 14,
-                  left: 14,
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 13,
-                      vertical: 7,
-                    ),
-                    decoration: BoxDecoration(
-                      color: pillBg,
-                      borderRadius: BorderRadius.circular(999),
-                      boxShadow: const [
-                        BoxShadow(
-                          color: Colors.black26,
-                          blurRadius: 8,
-                          offset: Offset(0, 2),
-                        ),
-                      ],
-                    ),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Icon(pillIcon, size: 19, color: pillFg),
-                        const SizedBox(width: 6),
-                        Text(
-                          pillText,
-                          style: TextStyle(
-                            fontSize: 16,
-                            fontWeight: FontWeight.w800,
-                            color: pillFg,
+                if (!course.isEnrolled)
+                  Positioned(
+                    top: 14,
+                    left: 14,
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 13,
+                        vertical: 7,
+                      ),
+                      decoration: BoxDecoration(
+                        color: pillBg,
+                        borderRadius: BorderRadius.circular(999),
+                        boxShadow: const [
+                          BoxShadow(
+                            color: Colors.black26,
+                            blurRadius: 8,
+                            offset: Offset(0, 2),
                           ),
-                        ),
-                      ],
+                        ],
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(pillIcon, size: 19, color: pillFg),
+                          const SizedBox(width: 6),
+                          Text(
+                            pillText,
+                            style: TextStyle(
+                              fontSize: 16,
+                              fontWeight: FontWeight.w800,
+                              color: pillFg,
+                            ),
+                          ),
+                        ],
+                      ),
                     ),
                   ),
-                ),
               ],
             ),
             Padding(
@@ -352,63 +400,103 @@ class _MagazineCourseCard extends StatelessWidget {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  // Clean eyebrow metadata + unmistakable Price Pill (免費 / NT$ XXX)
-                  SizedBox(
-                    width: double.infinity,
-                    child: Wrap(
-                      alignment: WrapAlignment.spaceBetween,
-                      crossAxisAlignment: WrapCrossAlignment.center,
-                      spacing: 8,
-                      runSpacing: 6,
-                      children: [
-                        Text(
-                          '${course.category}  ・  ${course.isOnline ? "線上" : "實體"}'
-                          '${course.isRecurring ? "  ・  期課 ${course.totalSessions} 堂" : ""}',
-                          style: const TextStyle(
-                            fontSize: 16,
-                            fontWeight: FontWeight.w700,
-                            color: SeniorTheme.primary,
-                          ),
-                        ),
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 12,
-                            vertical: 4,
-                          ),
-                          decoration: BoxDecoration(
-                            color: course.isFree
-                                ? SeniorTheme.availableBg
-                                : SeniorTheme.primarySoft,
-                            borderRadius: BorderRadius.circular(999),
-                          ),
-                          child: Text(
-                            course.priceLabel,
-                            style: TextStyle(
-                              fontSize: 16,
-                              fontWeight: FontWeight.w900,
-                              color: course.isFree
-                                  ? SeniorTheme.availableFg
-                                  : SeniorTheme.primaryDark,
+                  // Distinct color-coded Category Tag + prominent Price Pill
+                  Builder(
+                    builder: (context) {
+                      final (catBg, catFg, _, catIcon) =
+                          SeniorTheme.categoryStyle(course.category);
+                      return SizedBox(
+                        width: double.infinity,
+                        child: Wrap(
+                          alignment: WrapAlignment.spaceBetween,
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          spacing: 8,
+                          runSpacing: 8,
+                          children: [
+                            Wrap(
+                              spacing: 8,
+                              runSpacing: 6,
+                              crossAxisAlignment: WrapCrossAlignment.center,
+                              children: [
+                                Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 11,
+                                    vertical: 5,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: catBg,
+                                    borderRadius: BorderRadius.circular(999),
+                                  ),
+                                  child: Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      Icon(catIcon, size: 16, color: catFg),
+                                      const SizedBox(width: 5),
+                                      Text(
+                                        course.category,
+                                        style: TextStyle(
+                                          fontSize: 15,
+                                          fontWeight: FontWeight.w800,
+                                          color: catFg,
+                                          height: 1.2,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                                Text(
+                                  '${course.isOnline ? "線上" : "實體"}'
+                                  '${course.isRecurring ? "・期課 ${course.totalSessions} 堂" : ""}',
+                                  style: const TextStyle(
+                                    fontSize: 15,
+                                    fontWeight: FontWeight.w700,
+                                    color: SeniorTheme.inkSecondary,
+                                  ),
+                                ),
+                              ],
                             ),
-                          ),
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 14,
+                                vertical: 6,
+                              ),
+                              decoration: BoxDecoration(
+                                color: course.isFree
+                                    ? const Color(0xFF2E7D5B)
+                                    : const Color(0xFF4B5563),
+                                borderRadius: BorderRadius.circular(999),
+                              ),
+                              child: Text(
+                                course.priceLabel,
+                                style: const TextStyle(
+                                  fontSize: 17,
+                                  fontWeight: FontWeight.w800,
+                                  height: 1.2,
+                                  color: Colors.white,
+                                ),
+                              ),
+                            ),
+                          ],
                         ),
-                      ],
-                    ),
+                      );
+                    },
                   ),
-                  const SizedBox(height: 8),
+                  const SizedBox(height: 10),
                   Text(
                     course.title,
                     style: textTheme.headlineSmall,
                   ),
                   const SizedBox(height: 14),
-                  // Clean tinted Date Callout Strip
+                  // Warm soft-rose Date Callout Strip
                   Container(
                     padding: const EdgeInsets.symmetric(
                       horizontal: 14,
                       vertical: 12,
                     ),
                     decoration: BoxDecoration(
-                      color: SeniorTheme.primarySoft,
+                      color: course.isEnrolled
+                          ? SeniorTheme.enrolledBg
+                          : SeniorTheme.primarySoft,
                       borderRadius: BorderRadius.circular(12),
                     ),
                     child: Row(
@@ -488,7 +576,9 @@ class _MagazineCourseCard extends StatelessWidget {
                           style: TextStyle(
                             fontSize: 16,
                             fontWeight: FontWeight.w800,
-                            color: pillFg,
+                            color: course.isEnrolled
+                                ? SeniorTheme.enrolledFg
+                                : pillFg,
                           ),
                         ),
                       ],
@@ -508,16 +598,22 @@ class _MagazineCourseCard extends StatelessWidget {
                   SizedBox(
                     width: double.infinity,
                     child: course.isEnrolled
-                        ? OutlinedButton(
+                        ? OutlinedButton.icon(
                             style: OutlinedButton.styleFrom(
-                              foregroundColor: SeniorTheme.enrolledFg,
+                              foregroundColor: SeniorTheme.ink,
+                              backgroundColor: SeniorTheme.background,
                               side: const BorderSide(
-                                color: SeniorTheme.enrolledFg,
-                                width: 1.8,
+                                color: SeniorTheme.cardBorder,
+                                width: 1.5,
                               ),
                             ),
                             onPressed: onTap,
-                            child: Text(ctaText),
+                            icon: const Icon(
+                              Icons.check_circle_rounded,
+                              size: 22,
+                              color: SeniorTheme.enrolledAccent,
+                            ),
+                            label: Text(ctaText),
                           )
                         : course.isFull
                             ? OutlinedButton(
@@ -574,6 +670,7 @@ class _CoverVisual extends StatelessWidget {
       child: Image.network(
         imageUrl!,
         fit: BoxFit.cover,
+        cacheHeight: 380,
         errorBuilder: (_, __, ___) => _fallback(),
       ),
     );
