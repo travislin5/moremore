@@ -23,7 +23,9 @@ class _VendorDashboardScreenState extends State<VendorDashboardScreen> {
   static const _statusFilters = [
     ('all', '全部'),
     ('pending_review', '待審核'),
+    ('needs_revision', '需修改'),
     ('published', '已審核發布'),
+    ('rejected', '已退件'),
     ('draft', '草稿'),
     ('cancelled', '已取消'),
   ];
@@ -81,20 +83,29 @@ class _VendorDashboardScreenState extends State<VendorDashboardScreen> {
   }
 
   Future<void> _openVerify(Course course) async {
-    final verified = await showDialog<bool>(
+    final decision = await showDialog<String>(
       context: context,
       builder: (_) => VerifyCourseDialog(
         api: widget.auth.api,
         course: course,
       ),
     );
-    if (verified == true) {
+    if (decision != null) {
       await _loadCourses();
       if (mounted) {
+        final message = switch (decision) {
+          'needs_revision' => '已將「${course.title}」標記為「需修改」，並記錄修改建議。',
+          'rejected' => '已將「${course.title}」退件拒絕上架。',
+          _ => '「${course.title}」已審核通過並公開發布至用戶端！',
+        };
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text('「${course.title}」已審核通過並公開發布至用戶端！'),
-            backgroundColor: SeniorTheme.primary,
+            content: Text(message),
+            backgroundColor: decision == 'approved'
+                ? SeniorTheme.primary
+                : (decision == 'rejected'
+                    ? SeniorTheme.dangerFg
+                    : SeniorTheme.enrolledFg),
           ),
         );
       }
@@ -378,13 +389,43 @@ class _VendorDashboardScreenState extends State<VendorDashboardScreen> {
                       ),
                     ],
                   ),
+                  if (course.reviewNotes != null &&
+                      course.reviewNotes!.isNotEmpty) ...[
+                    const SizedBox(height: 10),
+                    Container(
+                      width: double.infinity,
+                      padding: const EdgeInsets.all(12),
+                      decoration: BoxDecoration(
+                        color: course.isRejected
+                            ? SeniorTheme.dangerBg
+                            : (course.isNeedsRevision
+                                ? SeniorTheme.enrolledBg
+                                : SeniorTheme.background),
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                      child: Text(
+                        '${course.isRejected ? "退件原因" : (course.isNeedsRevision ? "修改建議" : "審核備註")}：${course.reviewNotes!}',
+                        style: TextStyle(
+                          fontSize: 15,
+                          fontWeight: FontWeight.w700,
+                          color: course.isRejected
+                              ? SeniorTheme.dangerFg
+                              : (course.isNeedsRevision
+                                  ? SeniorTheme.enrolledFg
+                                  : SeniorTheme.inkSecondary),
+                        ),
+                      ),
+                    ),
+                  ],
                   const Divider(height: 24),
                   Wrap(
                     spacing: 10,
                     runSpacing: 10,
                     crossAxisAlignment: WrapCrossAlignment.center,
                     children: [
-                      if (course.isPendingReview || course.isDraft)
+                      if (course.isPendingReview ||
+                          course.isDraft ||
+                          course.isNeedsRevision)
                         ElevatedButton.icon(
                           style: ElevatedButton.styleFrom(
                             minimumSize: const Size(120, 46),
@@ -398,25 +439,28 @@ class _VendorDashboardScreenState extends State<VendorDashboardScreen> {
                             ),
                           ),
                           onPressed: () => _openVerify(course),
-                          icon: const Icon(Icons.verified_outlined, size: 22),
-                          label: const Text('審核並發布'),
+                          icon: const Icon(Icons.fact_check_outlined, size: 22),
+                          label: const Text('進行審核'),
                         ),
-                      OutlinedButton.icon(
-                        style: OutlinedButton.styleFrom(
-                          minimumSize: const Size(100, 44),
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 14,
-                            vertical: 10,
+                      if (course.isPublished ||
+                          course.isCancelled ||
+                          course.enrolledCount > 0)
+                        OutlinedButton.icon(
+                          style: OutlinedButton.styleFrom(
+                            minimumSize: const Size(100, 44),
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 14,
+                              vertical: 10,
+                            ),
+                            textStyle: const TextStyle(
+                              fontSize: 16,
+                              fontWeight: FontWeight.w700,
+                            ),
                           ),
-                          textStyle: const TextStyle(
-                            fontSize: 16,
-                            fontWeight: FontWeight.w700,
-                          ),
+                          onPressed: () => _openRoster(course),
+                          icon: const Icon(Icons.people_alt_outlined, size: 20),
+                          label: const Text('查看名單'),
                         ),
-                        onPressed: () => _openRoster(course),
-                        icon: const Icon(Icons.people_alt_outlined, size: 20),
-                        label: const Text('查看名單'),
-                      ),
                       OutlinedButton.icon(
                         style: OutlinedButton.styleFrom(
                           minimumSize: const Size(88, 44),
@@ -433,7 +477,7 @@ class _VendorDashboardScreenState extends State<VendorDashboardScreen> {
                         icon: const Icon(Icons.edit_outlined, size: 20),
                         label: const Text('編輯'),
                       ),
-                      if (!course.isCancelled)
+                      if (course.isPublished)
                         TextButton.icon(
                           style: TextButton.styleFrom(
                             foregroundColor: SeniorTheme.dangerFg,
@@ -551,6 +595,14 @@ class _StatusPill extends StatelessWidget {
         bg = SeniorTheme.enrolledBg;
         fg = SeniorTheme.enrolledFg;
         label = '待審核';
+      case 'needs_revision':
+        bg = SeniorTheme.enrolledBg;
+        fg = SeniorTheme.enrolledFg;
+        label = '需修改';
+      case 'rejected':
+        bg = SeniorTheme.dangerBg;
+        fg = SeniorTheme.dangerFg;
+        label = '已退件';
       case 'draft':
         bg = SeniorTheme.fullBg;
         fg = SeniorTheme.fullFg;

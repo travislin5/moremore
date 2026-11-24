@@ -174,6 +174,30 @@ class _CourseFormDialogState extends State<CourseFormDialog> {
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
+                if (isEdit &&
+                    widget.existing?.reviewNotes != null &&
+                    widget.existing!.reviewNotes!.isNotEmpty) ...[
+                  Container(
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(
+                      color: widget.existing!.isRejected
+                          ? SeniorTheme.dangerBg
+                          : SeniorTheme.enrolledBg,
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    child: Text(
+                      '審核回饋：${widget.existing!.reviewNotes!}',
+                      style: TextStyle(
+                        fontSize: 15,
+                        fontWeight: FontWeight.w700,
+                        color: widget.existing!.isRejected
+                            ? SeniorTheme.dangerFg
+                            : SeniorTheme.enrolledFg,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 14),
+                ],
                 if (!isEdit) ...[
                   Container(
                     padding: const EdgeInsets.all(12),
@@ -237,9 +261,15 @@ class _CourseFormDialogState extends State<CourseFormDialog> {
                         items: isEdit
                             ? const [
                                 DropdownMenuItem(
-                                    value: 'pending_review', child: Text('待審核')),
+                                    value: 'pending_review',
+                                    child: Text('待審核（重新送審）')),
+                                DropdownMenuItem(
+                                    value: 'needs_revision',
+                                    child: Text('需修改')),
                                 DropdownMenuItem(
                                     value: 'published', child: Text('已審核發布')),
+                                DropdownMenuItem(
+                                    value: 'rejected', child: Text('已退件')),
                                 DropdownMenuItem(
                                     value: 'draft', child: Text('草稿')),
                                 DropdownMenuItem(

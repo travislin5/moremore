@@ -12,6 +12,7 @@ class Course {
     required this.capacity,
     required this.enrolledCount,
     required this.status,
+    this.reviewNotes,
     this.coverImageUrl,
     this.createdBy,
     this.verifiedBy,
@@ -34,6 +35,7 @@ class Course {
       capacity: (json['capacity'] as num?)?.toInt() ?? 0,
       enrolledCount: (json['enrolledCount'] as num?)?.toInt() ?? 0,
       status: json['status'] as String? ?? 'pending_review',
+      reviewNotes: json['reviewNotes'] as String?,
       createdBy: json['createdBy'] as String?,
       verifiedBy: json['verifiedBy'] as String?,
       verifiedAt: json['verifiedAt'] != null
@@ -56,6 +58,7 @@ class Course {
   final int capacity;
   final int enrolledCount;
   final String status;
+  final String? reviewNotes;
   final String? createdBy;
   final String? verifiedBy;
   final DateTime? verifiedAt;
@@ -67,5 +70,7 @@ class Course {
   bool get isCancelled => status == 'cancelled';
   bool get isPublished => status == 'published';
   bool get isPendingReview => status == 'pending_review';
+  bool get isNeedsRevision => status == 'needs_revision';
+  bool get isRejected => status == 'rejected';
   bool get isDraft => status == 'draft';
 }

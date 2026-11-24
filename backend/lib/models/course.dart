@@ -14,6 +14,7 @@ class Course {
     required this.capacity,
     required this.enrolledCount,
     required this.status,
+    this.reviewNotes,
     this.coverImageUrl,
     this.createdBy,
     this.verifiedBy,
@@ -36,6 +37,7 @@ class Course {
       capacity: int.tryParse(row['capacity'] ?? '0') ?? 0,
       enrolledCount: int.tryParse(row['enrolled_count'] ?? '0') ?? 0,
       status: row['status'] ?? 'pending_review',
+      reviewNotes: row['review_notes'],
       createdBy: row['created_by'],
       verifiedBy: row['verified_by'],
       verifiedAt: row['verified_at'] != null
@@ -58,6 +60,7 @@ class Course {
   final int capacity;
   final int enrolledCount;
   final String status;
+  final String? reviewNotes;
   final String? createdBy;
   final String? verifiedBy;
   final DateTime? verifiedAt;
@@ -80,6 +83,7 @@ class Course {
         'enrolledCount': enrolledCount,
         'remainingSeats': remainingSeats,
         'status': status,
+        'reviewNotes': reviewNotes,
         'createdBy': createdBy,
         'verifiedBy': verifiedBy,
         'verifiedAt': verifiedAt?.toIso8601String(),

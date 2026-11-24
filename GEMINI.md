@@ -26,7 +26,7 @@ This repository implements a lean MVP course platform for **senior citizens (樂
   - Keep the DB-level `CHECK (enrolled_count >= 0 AND enrolled_count <= capacity)` intact.
 - **Course Upload & Verification Workflow**:
   - Newly uploaded courses (`POST /api/v1/courses`) default to `status = 'pending_review'` (hidden from public users) and record `created_by`.
-  - Admin verification (`POST /api/v1/courses/:id/verify`) promotes the course to `status = 'published'` and records `verified_by` + `verified_at`, making it immediately visible on the user-facing frontend.
+  - Admin review (`POST /api/v1/courses/:id/verify`) supports 3 decisions (`approved` → `published`, `needs_revision` with required `notes`, and `rejected` with required `notes`), updates `review_notes`/`verified_by`/`verified_at`, and appends to `course_review_events`. Only `published` courses appear on the user-facing frontend.
 - **Soft-Cancel Courses**: `DELETE /api/v1/courses/:id` sets `status = 'cancelled'` instead of hard-deleting rows, so enrolled seniors can clearly see 「課程已取消」 in 「我的課程」.
 
 ---

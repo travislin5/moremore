@@ -116,34 +116,99 @@ class CourseService {
     return getCourseById(id);
   }
 
-  /// Verifies and publishes a course so it becomes visible on the user frontend.
-  Future<Course> verifyCourse(
+  /// Reviews a course with 3 decisions:
+  /// - `approved` -> sets status = `published` (visible on user frontend)
+  /// - `needs_revision` -> requires notes explaining what needs modifying
+  /// - `rejected` -> requires notes explaining rejection reason
+  Future<Course> reviewCourse(
     String courseId, {
-    required String verifiedBy,
+    required String reviewerId,
+    required String decision,
+    String? notes,
   }) async {
+    if (!const ['approved', 'needs_revision', 'rejected'].contains(decision)) {
+      throw const ApiException(
+        HttpStatus.badRequest,
+        'decision 必須為 "approved"、"needs_revision" 或 "rejected"。',
+      );
+    }
+
+    final trimmedNotes = notes?.trim() ?? '';
+    if ((decision == 'needs_revision' || decision == 'rejected') &&
+        trimmedNotes.isEmpty) {
+      throw ApiException(
+        HttpStatus.badRequest,
+        decision == 'needs_revision'
+            ? '選擇「需修改」時，請填寫修改建議說明。'
+            : '選擇「退件拒絕」時，請填寫退件原因。',
+      );
+    }
+
     final existing = await getCourseById(courseId);
     if (existing.status == 'cancelled') {
       throw const ApiException(
         HttpStatus.conflict,
-        '已取消的課程無法直接審核發布，請先編輯狀態。',
+        '已取消的課程無法審核，請先調整狀態。',
       );
     }
 
-    await _db.execute(
-      '''
-      UPDATE courses
-      SET status = 'published',
-          verified_by = :verifiedBy,
-          verified_at = UTC_TIMESTAMP()
-      WHERE id = :id
-      ''',
-      {
-        'id': courseId,
-        'verifiedBy': verifiedBy,
-      },
-    );
+    final nextStatus = switch (decision) {
+      'approved' => 'published',
+      'needs_revision' => 'needs_revision',
+      _ => 'rejected',
+    };
+
+    await _db.transactional((conn) async {
+      await conn.execute(
+        '''
+        UPDATE courses
+        SET status = :status,
+            review_notes = :reviewNotes,
+            verified_by = :reviewerId,
+            verified_at = UTC_TIMESTAMP()
+        WHERE id = :id
+        ''',
+        {
+          'id': courseId,
+          'status': nextStatus,
+          'reviewNotes': trimmedNotes.isEmpty ? null : trimmedNotes,
+          'reviewerId': reviewerId,
+        },
+      );
+
+      await conn.execute(
+        '''
+        INSERT INTO course_review_events (
+          id, course_id, decision, notes, reviewer_id
+        ) VALUES (
+          :id, :courseId, :decision, :notes, :reviewerId
+        )
+        ''',
+        {
+          'id': _uuid.v4(),
+          'courseId': courseId,
+          'decision': decision,
+          'notes': trimmedNotes.isEmpty ? null : trimmedNotes,
+          'reviewerId': reviewerId,
+        },
+      );
+    });
 
     return getCourseById(courseId);
+  }
+
+  /// Backward-compatible helper that approves & publishes a course.
+  Future<Course> verifyCourse(
+    String courseId, {
+    required String verifiedBy,
+    String? notes,
+  }) {
+    return reviewCourse(
+      courseId,
+      reviewerId: verifiedBy,
+      decision: 'approved',
+      notes: notes,
+    );
   }
 
   Future<Course> updateCourse(String courseId, Map<String, dynamic> body) async {
@@ -572,8 +637,14 @@ class CourseService {
     if (capacity == null || capacity <= 0) {
       throw const ApiException(HttpStatus.badRequest, '名額上限必須大於 0。');
     }
-    if (!const ['draft', 'pending_review', 'published', 'cancelled']
-        .contains(status)) {
+    if (!const [
+      'draft',
+      'pending_review',
+      'needs_revision',
+      'published',
+      'rejected',
+      'cancelled',
+    ].contains(status)) {
       throw const ApiException(HttpStatus.badRequest, '無效的課程狀態。');
     }
 

@@ -12,10 +12,16 @@ Future<Response> onRequest(RequestContext context, String id) {
     }
 
     final admin = requireVendorAdmin(context);
-    final verified = await context.read<CourseService>().verifyCourse(
+    final body = await parseJsonBody(context.request);
+    final decision = (body['decision'] as String?)?.trim() ?? 'approved';
+    final notes = body['notes'] as String?;
+
+    final updated = await context.read<CourseService>().reviewCourse(
           id,
-          verifiedBy: admin.id,
+          reviewerId: admin.id,
+          decision: decision,
+          notes: notes,
         );
-    return jsonOk(verified.toJson());
+    return jsonOk(updated.toJson());
   });
 }

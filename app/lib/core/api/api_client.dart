@@ -190,11 +190,19 @@ class ApiClient {
     });
   }
 
-  Future<Course> verifyCourse(String courseId) {
+  Future<Course> reviewCourse(
+    String courseId, {
+    required String decision,
+    String? notes,
+  }) {
     return _safeCall(() async {
       final res = await _http.post(
         _uri('/courses/$courseId/verify'),
         headers: _headers(),
+        body: jsonEncode({
+          'decision': decision,
+          if (notes != null && notes.trim().isNotEmpty) 'notes': notes.trim(),
+        }),
       );
       final data = _decode(res) as Map<String, dynamic>;
       return Course.fromJson(data);
