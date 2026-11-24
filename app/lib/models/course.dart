@@ -13,6 +13,9 @@ class Course {
     required this.enrolledCount,
     required this.status,
     this.coverImageUrl,
+    this.createdBy,
+    this.verifiedBy,
+    this.verifiedAt,
     this.myEnrollmentStatus,
   });
 
@@ -30,7 +33,12 @@ class Course {
       endTime: DateTime.parse(json['endTime'] as String).toUtc(),
       capacity: (json['capacity'] as num?)?.toInt() ?? 0,
       enrolledCount: (json['enrolledCount'] as num?)?.toInt() ?? 0,
-      status: json['status'] as String? ?? 'published',
+      status: json['status'] as String? ?? 'pending_review',
+      createdBy: json['createdBy'] as String?,
+      verifiedBy: json['verifiedBy'] as String?,
+      verifiedAt: json['verifiedAt'] != null
+          ? DateTime.parse(json['verifiedAt'] as String).toUtc()
+          : null,
       myEnrollmentStatus: json['myEnrollmentStatus'] as String?,
     );
   }
@@ -48,6 +56,9 @@ class Course {
   final int capacity;
   final int enrolledCount;
   final String status;
+  final String? createdBy;
+  final String? verifiedBy;
+  final DateTime? verifiedAt;
   final String? myEnrollmentStatus;
 
   int get remainingSeats => (capacity - enrolledCount).clamp(0, capacity);
@@ -55,4 +66,6 @@ class Course {
   bool get isFull => remainingSeats <= 0;
   bool get isCancelled => status == 'cancelled';
   bool get isPublished => status == 'published';
+  bool get isPendingReview => status == 'pending_review';
+  bool get isDraft => status == 'draft';
 }

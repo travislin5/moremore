@@ -24,6 +24,9 @@ This repository implements a lean MVP course platform for **senior citizens (樂
   - Enrollment and unenrollment MUST execute inside a single DB transaction using `SELECT ... FOR UPDATE` on the target `courses` row to prevent overbooking.
   - Because `enrollments` has `UNIQUE KEY uk_user_course (user_id, course_id)` and `status ENUM('confirmed', 'cancelled')`, **re-enrollment** after a prior cancellation must update the existing row back to `'confirmed'` (do not fail with a duplicate key error) and increment `enrolled_count` only when transitioning into `'confirmed'`.
   - Keep the DB-level `CHECK (enrolled_count >= 0 AND enrolled_count <= capacity)` intact.
+- **Course Upload & Verification Workflow**:
+  - Newly uploaded courses (`POST /api/v1/courses`) default to `status = 'pending_review'` (hidden from public users) and record `created_by`.
+  - Admin verification (`POST /api/v1/courses/:id/verify`) promotes the course to `status = 'published'` and records `verified_by` + `verified_at`, making it immediately visible on the user-facing frontend.
 - **Soft-Cancel Courses**: `DELETE /api/v1/courses/:id` sets `status = 'cancelled'` instead of hard-deleting rows, so enrolled seniors can clearly see 「課程已取消」 in 「我的課程」.
 
 ---

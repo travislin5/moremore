@@ -52,7 +52,7 @@ class _CourseFormDialogState extends State<CourseFormDialog> {
     _category =
         (e != null && _categories.contains(e.category)) ? e.category : _categories.first;
     _isOnline = e?.isOnline ?? false;
-    _status = e?.status ?? 'published';
+    _status = e?.status ?? 'pending_review';
 
     final nextWeek = DateTime.now().add(const Duration(days: 7));
     final defaultStart = DateTime(
@@ -164,7 +164,7 @@ class _CourseFormDialogState extends State<CourseFormDialog> {
     final isEdit = widget.existing != null;
 
     return AlertDialog(
-      title: Text(isEdit ? '編輯課程' : '新增課程'),
+      title: Text(isEdit ? '編輯課程' : '上傳新課程'),
       content: SizedBox(
         width: 560,
         child: Form(
@@ -174,6 +174,24 @@ class _CourseFormDialogState extends State<CourseFormDialog> {
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
+                if (!isEdit) ...[
+                  Container(
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(
+                      color: SeniorTheme.enrolledBg,
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    child: const Text(
+                      '上傳後課程會先進入「待審核」狀態（用戶端尚看不到），審核通過後才會公開發布。',
+                      style: TextStyle(
+                        fontSize: 15,
+                        fontWeight: FontWeight.w600,
+                        color: SeniorTheme.enrolledFg,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 14),
+                ],
                 if (_error != null) ...[
                   Container(
                     padding: const EdgeInsets.all(12),
@@ -200,6 +218,7 @@ class _CourseFormDialogState extends State<CourseFormDialog> {
                     Expanded(
                       child: DropdownButtonFormField<String>(
                         value: _category,
+                        isExpanded: true,
                         decoration: const InputDecoration(labelText: '課程分類'),
                         items: _categories
                             .map((c) => DropdownMenuItem(value: c, child: Text(c)))
@@ -213,12 +232,26 @@ class _CourseFormDialogState extends State<CourseFormDialog> {
                     Expanded(
                       child: DropdownButtonFormField<String>(
                         value: _status,
-                        decoration: const InputDecoration(labelText: '發布狀態'),
-                        items: const [
-                          DropdownMenuItem(value: 'published', child: Text('已發布')),
-                          DropdownMenuItem(value: 'draft', child: Text('草稿')),
-                          DropdownMenuItem(value: 'cancelled', child: Text('已取消')),
-                        ],
+                        isExpanded: true,
+                        decoration: const InputDecoration(labelText: '課程狀態'),
+                        items: isEdit
+                            ? const [
+                                DropdownMenuItem(
+                                    value: 'pending_review', child: Text('待審核')),
+                                DropdownMenuItem(
+                                    value: 'published', child: Text('已審核發布')),
+                                DropdownMenuItem(
+                                    value: 'draft', child: Text('草稿')),
+                                DropdownMenuItem(
+                                    value: 'cancelled', child: Text('已取消')),
+                              ]
+                            : const [
+                                DropdownMenuItem(
+                                    value: 'pending_review',
+                                    child: Text('送交審核（待審核）')),
+                                DropdownMenuItem(
+                                    value: 'draft', child: Text('暫存草稿')),
+                              ],
                         onChanged: (v) {
                           if (v != null) setState(() => _status = v);
                         },
@@ -269,25 +302,22 @@ class _CourseFormDialogState extends State<CourseFormDialog> {
                       (v == null || v.trim().isEmpty) ? '請填寫地點或連結' : null,
                 ),
                 const SizedBox(height: 14),
-                Row(
+                Wrap(
+                  spacing: 10,
+                  runSpacing: 10,
                   children: [
-                    Expanded(
-                      child: OutlinedButton.icon(
-                        onPressed: () => _pickDateTime(isStart: true),
-                        icon: const Icon(Icons.calendar_today_rounded),
-                        label: Text(
-                          '開始：${DateFormatters.fullDateTime(_startLocal.toUtc())}',
-                        ),
+                    OutlinedButton.icon(
+                      onPressed: () => _pickDateTime(isStart: true),
+                      icon: const Icon(Icons.calendar_today_rounded),
+                      label: Text(
+                        '開始：${DateFormatters.fullDateTime(_startLocal.toUtc())}',
                       ),
                     ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: OutlinedButton.icon(
-                        onPressed: () => _pickDateTime(isStart: false),
-                        icon: const Icon(Icons.schedule_rounded),
-                        label: Text(
-                          '結束：${DateFormatters.fullDateTime(_endLocal.toUtc())}',
-                        ),
+                    OutlinedButton.icon(
+                      onPressed: () => _pickDateTime(isStart: false),
+                      icon: const Icon(Icons.schedule_rounded),
+                      label: Text(
+                        '結束：${DateFormatters.fullDateTime(_endLocal.toUtc())}',
                       ),
                     ),
                   ],
@@ -321,7 +351,7 @@ class _CourseFormDialogState extends State<CourseFormDialog> {
         ),
         ElevatedButton(
           onPressed: _saving ? null : _submit,
-          child: Text(_saving ? '儲存中...' : (isEdit ? '儲存變更' : '建立課程')),
+          child: Text(_saving ? '上傳中...' : (isEdit ? '儲存變更' : '上傳並送審')),
         ),
       ],
     );

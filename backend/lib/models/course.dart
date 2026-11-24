@@ -15,6 +15,9 @@ class Course {
     required this.enrolledCount,
     required this.status,
     this.coverImageUrl,
+    this.createdBy,
+    this.verifiedBy,
+    this.verifiedAt,
     this.myEnrollmentStatus,
   });
 
@@ -32,7 +35,12 @@ class Course {
       endTime: parseUtcDateTime(row['end_time']!),
       capacity: int.tryParse(row['capacity'] ?? '0') ?? 0,
       enrolledCount: int.tryParse(row['enrolled_count'] ?? '0') ?? 0,
-      status: row['status'] ?? 'published',
+      status: row['status'] ?? 'pending_review',
+      createdBy: row['created_by'],
+      verifiedBy: row['verified_by'],
+      verifiedAt: row['verified_at'] != null
+          ? parseUtcDateTime(row['verified_at']!)
+          : null,
       myEnrollmentStatus: row['my_enrollment_status'],
     );
   }
@@ -50,6 +58,9 @@ class Course {
   final int capacity;
   final int enrolledCount;
   final String status;
+  final String? createdBy;
+  final String? verifiedBy;
+  final DateTime? verifiedAt;
   final String? myEnrollmentStatus;
 
   int get remainingSeats => (capacity - enrolledCount).clamp(0, capacity);
@@ -69,6 +80,9 @@ class Course {
         'enrolledCount': enrolledCount,
         'remainingSeats': remainingSeats,
         'status': status,
+        'createdBy': createdBy,
+        'verifiedBy': verifiedBy,
+        'verifiedAt': verifiedAt?.toIso8601String(),
         'myEnrollmentStatus': myEnrollmentStatus,
       };
 }

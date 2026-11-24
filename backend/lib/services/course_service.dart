@@ -82,27 +82,68 @@ class CourseService {
     return Course.fromRow(result.rows.first.assoc());
   }
 
-  Future<Course> createCourse(Map<String, dynamic> body) async {
-    final validated = _validateCoursePayload(body);
+  Future<Course> createCourse(
+    Map<String, dynamic> body, {
+    required String createdBy,
+  }) async {
+    final validated = _validateCoursePayload(body, isCreate: true);
     final id = _uuid.v4();
+
+    // Newly uploaded courses start in pending_review (or draft) until verified.
+    final rawStatus = validated['status'] as String;
+    final initialStatus = rawStatus == 'draft' ? 'draft' : 'pending_review';
 
     await _db.execute(
       '''
       INSERT INTO courses (
         id, title, description, category, instructor_name, cover_image_url,
-        location_or_link, is_online, start_time, end_time, capacity, status
+        location_or_link, is_online, start_time, end_time, capacity, status,
+        created_by
       ) VALUES (
         :id, :title, :description, :category, :instructorName, :coverImageUrl,
-        :locationOrLink, :isOnline, :startTime, :endTime, :capacity, :status
+        :locationOrLink, :isOnline, :startTime, :endTime, :capacity, :status,
+        :createdBy
       )
       ''',
       {
         'id': id,
         ...validated,
+        'status': initialStatus,
+        'createdBy': createdBy,
       },
     );
 
     return getCourseById(id);
+  }
+
+  /// Verifies and publishes a course so it becomes visible on the user frontend.
+  Future<Course> verifyCourse(
+    String courseId, {
+    required String verifiedBy,
+  }) async {
+    final existing = await getCourseById(courseId);
+    if (existing.status == 'cancelled') {
+      throw const ApiException(
+        HttpStatus.conflict,
+        '已取消的課程無法直接審核發布，請先編輯狀態。',
+      );
+    }
+
+    await _db.execute(
+      '''
+      UPDATE courses
+      SET status = 'published',
+          verified_by = :verifiedBy,
+          verified_at = UTC_TIMESTAMP()
+      WHERE id = :id
+      ''',
+      {
+        'id': courseId,
+        'verifiedBy': verifiedBy,
+      },
+    );
+
+    return getCourseById(courseId);
   }
 
   Future<Course> updateCourse(String courseId, Map<String, dynamic> body) async {
@@ -338,6 +379,7 @@ class CourseService {
   Map<String, dynamic> _validateCoursePayload(
     Map<String, dynamic> body, {
     Course? existing,
+    bool isCreate = false,
   }) {
     final title = (body['title'] as String?)?.trim() ?? existing?.title ?? '';
     final description =
@@ -355,8 +397,9 @@ class CourseService {
         '';
     final isOnline =
         body['isOnline'] is bool ? body['isOnline'] as bool : (existing?.isOnline ?? false);
-    final status =
-        (body['status'] as String?)?.trim() ?? existing?.status ?? 'published';
+    final status = (body['status'] as String?)?.trim() ??
+        existing?.status ??
+        (isCreate ? 'pending_review' : 'published');
 
     final rawCapacity = body['capacity'];
     final capacity = rawCapacity is int
@@ -398,7 +441,8 @@ class CourseService {
     if (capacity == null || capacity <= 0) {
       throw const ApiException(HttpStatus.badRequest, '名額上限必須大於 0。');
     }
-    if (!const ['draft', 'published', 'cancelled'].contains(status)) {
+    if (!const ['draft', 'pending_review', 'published', 'cancelled']
+        .contains(status)) {
       throw const ApiException(HttpStatus.badRequest, '無效的課程狀態。');
     }
 

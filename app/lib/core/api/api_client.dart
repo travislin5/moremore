@@ -190,6 +190,17 @@ class ApiClient {
     });
   }
 
+  Future<Course> verifyCourse(String courseId) {
+    return _safeCall(() async {
+      final res = await _http.post(
+        _uri('/courses/$courseId/verify'),
+        headers: _headers(),
+      );
+      final data = _decode(res) as Map<String, dynamic>;
+      return Course.fromJson(data);
+    });
+  }
+
   Future<Course> enroll(String courseId) {
     return _safeCall(() async {
       final res = await _http.post(

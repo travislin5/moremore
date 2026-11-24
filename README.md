@@ -109,7 +109,8 @@ Dev Laptop (macOS / Windows)                     Intel N100 Mini PC (Docker)
 | `POST` | `/api/v1/auth/google` | Public | Google ID token login |
 | `GET` | `/api/v1/courses` | Optional | List courses (`?category=...&includeAll=true`) |
 | `GET` | `/api/v1/courses/:id` | Optional | Course detail + quota + caller enrollment status |
-| `POST` | `/api/v1/courses` | Vendor | Create a new course |
+| `POST` | `/api/v1/courses` | Vendor | Upload a new course (starts as `pending_review`) |
+| `POST` | `/api/v1/courses/:id/verify` | Vendor | Verify & publish a course to the user frontend |
 | `PUT` | `/api/v1/courses/:id` | Vendor | Update an existing course |
 | `DELETE` | `/api/v1/courses/:id` | Vendor | Soft-cancel a course (`status = 'cancelled'`) |
 | `POST` | `/api/v1/courses/:id/enroll` | Auth | Transactional enrollment with row lock |

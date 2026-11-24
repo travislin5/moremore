@@ -31,12 +31,17 @@ CREATE TABLE IF NOT EXISTS courses (
     end_time DATETIME NOT NULL,
     capacity INT NOT NULL DEFAULT 20,
     enrolled_count INT NOT NULL DEFAULT 0,
-    status ENUM('draft', 'published', 'cancelled') NOT NULL DEFAULT 'published',
+    status ENUM('draft', 'pending_review', 'published', 'cancelled') NOT NULL DEFAULT 'pending_review',
+    created_by VARCHAR(36) NULL,
+    verified_by VARCHAR(36) NULL,
+    verified_at DATETIME NULL,
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
     CONSTRAINT chk_courses_capacity CHECK (capacity > 0),
     CONSTRAINT chk_courses_enrolled_bounds CHECK (enrolled_count >= 0 AND enrolled_count <= capacity),
     CONSTRAINT chk_courses_time_order CHECK (end_time > start_time),
+    CONSTRAINT fk_course_created_by FOREIGN KEY (created_by) REFERENCES users(id) ON DELETE SET NULL,
+    CONSTRAINT fk_course_verified_by FOREIGN KEY (verified_by) REFERENCES users(id) ON DELETE SET NULL,
     INDEX idx_status_start_time (status, start_time),
     INDEX idx_category_status (category, status)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

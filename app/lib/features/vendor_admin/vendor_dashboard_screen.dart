@@ -4,6 +4,7 @@ import 'package:senior_course_app/core/theme/senior_theme.dart';
 import 'package:senior_course_app/core/utils/date_formatters.dart';
 import 'package:senior_course_app/features/vendor_admin/course_form_dialog.dart';
 import 'package:senior_course_app/features/vendor_admin/roster_dialog.dart';
+import 'package:senior_course_app/features/vendor_admin/verify_course_dialog.dart';
 import 'package:senior_course_app/models/course.dart';
 
 class VendorDashboardScreen extends StatefulWidget {
@@ -19,7 +20,16 @@ class VendorDashboardScreen extends StatefulWidget {
 }
 
 class _VendorDashboardScreenState extends State<VendorDashboardScreen> {
+  static const _statusFilters = [
+    ('all', '全部'),
+    ('pending_review', '待審核'),
+    ('published', '已審核發布'),
+    ('draft', '草稿'),
+    ('cancelled', '已取消'),
+  ];
+
   List<Course> _courses = [];
+  String _selectedStatus = 'all';
   bool _loading = true;
   String? _error;
 
@@ -60,6 +70,34 @@ class _VendorDashboardScreenState extends State<VendorDashboardScreen> {
     );
     if (saved == true) {
       await _loadCourses();
+      if (mounted && existing == null) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('課程已上傳！請點擊「審核並發布」通過後，用戶端即可看到。'),
+          ),
+        );
+      }
+    }
+  }
+
+  Future<void> _openVerify(Course course) async {
+    final verified = await showDialog<bool>(
+      context: context,
+      builder: (_) => VerifyCourseDialog(
+        api: widget.auth.api,
+        course: course,
+      ),
+    );
+    if (verified == true) {
+      await _loadCourses();
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('「${course.title}」已審核通過並公開發布至用戶端！'),
+            backgroundColor: SeniorTheme.primary,
+          ),
+        );
+      }
     }
   }
 
@@ -121,78 +159,120 @@ class _VendorDashboardScreenState extends State<VendorDashboardScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final pendingCount = _courses.where((c) => c.isPendingReview).length;
     final publishedCount = _courses.where((c) => c.isPublished).length;
     final totalEnrolled =
         _courses.fold<int>(0, (sum, c) => sum + c.enrolledCount);
 
+    final filteredCourses = _selectedStatus == 'all'
+        ? _courses
+        : _courses.where((c) => c.status == _selectedStatus).toList();
+
     return Scaffold(
       appBar: AppBar(
-        title: const Text('樂齡課程管理後台 (Vendor)'),
+        title: const Text(
+          '課程管理後台',
+          overflow: TextOverflow.ellipsis,
+        ),
         actions: [
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 6),
-            child: OutlinedButton.icon(
-              onPressed: () => widget.auth.setViewingPublicAsAdmin(true),
-              icon: const Icon(Icons.public_rounded),
-              label: const Text('查看公開課程頁'),
-            ),
-          ),
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 6),
-            child: ElevatedButton.icon(
-              onPressed: () => _openCreateOrEdit(),
-              icon: const Icon(Icons.add_rounded),
-              label: const Text('新增課程'),
-            ),
+          IconButton(
+            tooltip: '查看公開課程頁',
+            onPressed: () => widget.auth.setViewingPublicAsAdmin(true),
+            icon: const Icon(Icons.public_rounded, size: 26),
           ),
           IconButton(
             tooltip: '重新整理',
             onPressed: _loadCourses,
-            icon: const Icon(Icons.refresh_rounded, size: 28),
+            icon: const Icon(Icons.refresh_rounded, size: 26),
           ),
           TextButton.icon(
             onPressed: () => widget.auth.logout(),
             icon: const Icon(Icons.logout_rounded),
             label: const Text('登出', style: TextStyle(fontSize: 17)),
           ),
-          const SizedBox(width: 12),
+          const SizedBox(width: 8),
         ],
       ),
-      body: Padding(
-        padding: const EdgeInsets.all(24),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Wrap(
-              spacing: 16,
-              runSpacing: 16,
-              children: [
-                _StatCard(
-                  label: '總課程數',
-                  value: '${_courses.length}',
-                  icon: Icons.menu_book_rounded,
+      body: ListView(
+        padding: const EdgeInsets.all(20),
+        children: [
+          Wrap(
+            spacing: 10,
+            runSpacing: 10,
+            children: [
+              ElevatedButton.icon(
+                onPressed: () => _openCreateOrEdit(),
+                icon: const Icon(Icons.upload_rounded),
+                label: const Text('上傳課程'),
+              ),
+              OutlinedButton.icon(
+                onPressed: () => widget.auth.setViewingPublicAsAdmin(true),
+                icon: const Icon(Icons.public_rounded),
+                label: const Text('查看公開課程頁'),
+              ),
+            ],
+          ),
+          const SizedBox(height: 16),
+          Wrap(
+            spacing: 14,
+            runSpacing: 14,
+            children: [
+              _StatCard(
+                label: '總課程數',
+                value: '${_courses.length}',
+                icon: Icons.menu_book_rounded,
+              ),
+              _StatCard(
+                label: '待審核課程',
+                value: '$pendingCount',
+                icon: Icons.pending_actions_rounded,
+                highlight: pendingCount > 0,
+                onTap: () => setState(() => _selectedStatus = 'pending_review'),
+              ),
+              _StatCard(
+                label: '已審核發布',
+                value: '$publishedCount',
+                icon: Icons.verified_rounded,
+              ),
+              _StatCard(
+                label: '總報名人次',
+                value: '$totalEnrolled',
+                icon: Icons.groups_rounded,
+              ),
+            ],
+          ),
+          const SizedBox(height: 16),
+          Wrap(
+            spacing: 10,
+            runSpacing: 8,
+            children: _statusFilters.map((entry) {
+              final (key, label) = entry;
+              final selected = _selectedStatus == key;
+              return ChoiceChip(
+                label: Text(
+                  key == 'pending_review' && pendingCount > 0
+                      ? '$label ($pendingCount)'
+                      : label,
+                  style: TextStyle(
+                    fontSize: 16,
+                    fontWeight: FontWeight.w700,
+                    color: selected ? Colors.white : SeniorTheme.ink,
+                  ),
                 ),
-                _StatCard(
-                  label: '開放報名中',
-                  value: '$publishedCount',
-                  icon: Icons.check_circle_outline_rounded,
-                ),
-                _StatCard(
-                  label: '總報名人次',
-                  value: '$totalEnrolled',
-                  icon: Icons.groups_rounded,
-                ),
-              ],
-            ),
-            const SizedBox(height: 24),
-            Expanded(child: _buildTableArea()),
-          ],
-        ),
+                selected: selected,
+                selectedColor: SeniorTheme.primary,
+                onSelected: (_) => setState(() => _selectedStatus = key),
+              );
+            }).toList(),
+          ),
+          const SizedBox(height: 16),
+          _buildTableArea(filteredCourses),
+        ],
       ),
     );
   }
 
-  Widget _buildTableArea() {
+  Widget _buildTableArea(List<Course> rows) {
     if (_loading && _courses.isEmpty) {
       return const Center(child: CircularProgressIndicator());
     }
@@ -209,89 +289,171 @@ class _VendorDashboardScreenState extends State<VendorDashboardScreen> {
       );
     }
 
-    return Card(
-      child: SingleChildScrollView(
-        scrollDirection: Axis.vertical,
-        child: SingleChildScrollView(
-          scrollDirection: Axis.horizontal,
-          child: DataTable(
-            dataRowMinHeight: 64,
-            dataRowMaxHeight: 84,
-            headingTextStyle: const TextStyle(
-              fontSize: 17,
-              fontWeight: FontWeight.w800,
-              color: SeniorTheme.ink,
+    if (rows.isEmpty) {
+      return const Card(
+        child: Center(
+          child: Padding(
+            padding: EdgeInsets.all(32),
+            child: Text(
+              '這個狀態下目前沒有課程。',
+              style: TextStyle(fontSize: 18, color: SeniorTheme.inkSecondary),
             ),
-            dataTextStyle: const TextStyle(
-              fontSize: 16,
-              color: SeniorTheme.ink,
-            ),
-            columns: const [
-              DataColumn(label: Text('課程名稱')),
-              DataColumn(label: Text('分類')),
-              DataColumn(label: Text('講師')),
-              DataColumn(label: Text('上課時間')),
-              DataColumn(label: Text('報名人數 / 上限')),
-              DataColumn(label: Text('狀態')),
-              DataColumn(label: Text('操作')),
-            ],
-            rows: _courses.map((course) {
-              return DataRow(
-                cells: [
-                  DataCell(
-                    ConstrainedBox(
-                      constraints: const BoxConstraints(maxWidth: 280),
-                      child: Text(
-                        course.title,
-                        style: const TextStyle(fontWeight: FontWeight.w700),
-                      ),
-                    ),
-                  ),
-                  DataCell(Text(course.category)),
-                  DataCell(Text(course.instructorName)),
-                  DataCell(Text(DateFormatters.shortDateTime(course.startTime))),
-                  DataCell(
-                    Text(
-                      '${course.enrolledCount} / ${course.capacity}',
-                      style: const TextStyle(fontWeight: FontWeight.w700),
-                    ),
-                  ),
-                  DataCell(_StatusPill(status: course.status)),
-                  DataCell(
-                    Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        TextButton.icon(
-                          onPressed: () => _openRoster(course),
-                          icon: const Icon(Icons.people_alt_outlined),
-                          label: const Text('查看名單'),
-                        ),
-                        const SizedBox(width: 6),
-                        TextButton.icon(
-                          onPressed: () => _openCreateOrEdit(existing: course),
-                          icon: const Icon(Icons.edit_outlined),
-                          label: const Text('編輯'),
-                        ),
-                        if (!course.isCancelled) ...[
-                          const SizedBox(width: 6),
-                          TextButton.icon(
-                            style: TextButton.styleFrom(
-                              foregroundColor: SeniorTheme.dangerFg,
-                            ),
-                            onPressed: () => _confirmCancelCourse(course),
-                            icon: const Icon(Icons.cancel_outlined),
-                            label: const Text('取消課程'),
-                          ),
-                        ],
-                      ],
-                    ),
-                  ),
-                ],
-              );
-            }).toList(),
           ),
         ),
-      ),
+      );
+    }
+
+    return Column(
+      children: rows.map((course) {
+        return Padding(
+          padding: const EdgeInsets.only(bottom: 14),
+          child: Card(
+            child: Padding(
+              padding: const EdgeInsets.all(18),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Wrap(
+                    spacing: 10,
+                    runSpacing: 8,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      _StatusPill(status: course.status),
+                      Chip(
+                        label: Text(
+                          course.category,
+                          style: const TextStyle(
+                            fontSize: 15,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                        backgroundColor: SeniorTheme.background,
+                      ),
+                      Chip(
+                        label: Text(
+                          '報名：${course.enrolledCount} / ${course.capacity} 人',
+                          style: const TextStyle(
+                            fontSize: 15,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                        backgroundColor: SeniorTheme.background,
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 10),
+                  Text(
+                    course.title,
+                    style: const TextStyle(
+                      fontSize: 20,
+                      fontWeight: FontWeight.w800,
+                      color: SeniorTheme.ink,
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  Wrap(
+                    spacing: 20,
+                    runSpacing: 6,
+                    children: [
+                      Text(
+                        '講師：${course.instructorName}',
+                        style: const TextStyle(
+                          fontSize: 16,
+                          color: SeniorTheme.inkSecondary,
+                        ),
+                      ),
+                      Text(
+                        '時間：${DateFormatters.courseSchedule(course.startTime, course.endTime)}',
+                        style: const TextStyle(
+                          fontSize: 16,
+                          color: SeniorTheme.inkSecondary,
+                        ),
+                      ),
+                      Text(
+                        '${course.isOnline ? "線上" : "地點"}：${course.locationOrLink}',
+                        style: const TextStyle(
+                          fontSize: 16,
+                          color: SeniorTheme.inkSecondary,
+                        ),
+                      ),
+                    ],
+                  ),
+                  const Divider(height: 24),
+                  Wrap(
+                    spacing: 10,
+                    runSpacing: 10,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      if (course.isPendingReview || course.isDraft)
+                        ElevatedButton.icon(
+                          style: ElevatedButton.styleFrom(
+                            minimumSize: const Size(120, 46),
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 16,
+                              vertical: 10,
+                            ),
+                            textStyle: const TextStyle(
+                              fontSize: 16,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                          onPressed: () => _openVerify(course),
+                          icon: const Icon(Icons.verified_outlined, size: 22),
+                          label: const Text('審核並發布'),
+                        ),
+                      OutlinedButton.icon(
+                        style: OutlinedButton.styleFrom(
+                          minimumSize: const Size(100, 44),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 14,
+                            vertical: 10,
+                          ),
+                          textStyle: const TextStyle(
+                            fontSize: 16,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                        onPressed: () => _openRoster(course),
+                        icon: const Icon(Icons.people_alt_outlined, size: 20),
+                        label: const Text('查看名單'),
+                      ),
+                      OutlinedButton.icon(
+                        style: OutlinedButton.styleFrom(
+                          minimumSize: const Size(88, 44),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 14,
+                            vertical: 10,
+                          ),
+                          textStyle: const TextStyle(
+                            fontSize: 16,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                        onPressed: () => _openCreateOrEdit(existing: course),
+                        icon: const Icon(Icons.edit_outlined, size: 20),
+                        label: const Text('編輯'),
+                      ),
+                      if (!course.isCancelled)
+                        TextButton.icon(
+                          style: TextButton.styleFrom(
+                            foregroundColor: SeniorTheme.dangerFg,
+                            textStyle: const TextStyle(
+                              fontSize: 16,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                          onPressed: () => _confirmCancelCourse(course),
+                          icon: const Icon(Icons.cancel_outlined, size: 20),
+                          label: const Text('取消課程'),
+                        ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          ),
+        );
+      }).toList(),
     );
   }
 }
@@ -301,44 +463,67 @@ class _StatCard extends StatelessWidget {
     required this.label,
     required this.value,
     required this.icon,
+    this.highlight = false,
+    this.onTap,
   });
 
   final String label;
   final String value;
   final IconData icon;
+  final bool highlight;
+  final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) {
     return SizedBox(
-      width: 240,
+      width: 225,
       child: Card(
-        child: Padding(
-          padding: const EdgeInsets.all(18),
-          child: Row(
-            children: [
-              Icon(icon, size: 38, color: SeniorTheme.primary),
-              const SizedBox(width: 14),
-              Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    label,
-                    style: const TextStyle(
-                      fontSize: 16,
-                      color: SeniorTheme.inkSecondary,
-                    ),
+        color: highlight ? SeniorTheme.enrolledBg : SeniorTheme.surface,
+        child: InkWell(
+          borderRadius: BorderRadius.circular(18),
+          onTap: onTap,
+          child: Padding(
+            padding: const EdgeInsets.all(18),
+            child: Row(
+              children: [
+                Icon(
+                  icon,
+                  size: 36,
+                  color: highlight ? SeniorTheme.enrolledFg : SeniorTheme.primary,
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        label,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 16,
+                          fontWeight:
+                              highlight ? FontWeight.w700 : FontWeight.w400,
+                          color: highlight
+                              ? SeniorTheme.enrolledFg
+                              : SeniorTheme.inkSecondary,
+                        ),
+                      ),
+                      Text(
+                        value,
+                        style: TextStyle(
+                          fontSize: 28,
+                          fontWeight: FontWeight.w800,
+                          color: highlight
+                              ? SeniorTheme.enrolledFg
+                              : SeniorTheme.ink,
+                        ),
+                      ),
+                    ],
                   ),
-                  Text(
-                    value,
-                    style: const TextStyle(
-                      fontSize: 28,
-                      fontWeight: FontWeight.w800,
-                      color: SeniorTheme.ink,
-                    ),
-                  ),
-                ],
-              ),
-            ],
+                ),
+              ],
+            ),
           ),
         ),
       ),
@@ -361,10 +546,14 @@ class _StatusPill extends StatelessWidget {
       case 'published':
         bg = SeniorTheme.availableBg;
         fg = SeniorTheme.availableFg;
-        label = '已發布';
-      case 'draft':
+        label = '已審核發布';
+      case 'pending_review':
         bg = SeniorTheme.enrolledBg;
         fg = SeniorTheme.enrolledFg;
+        label = '待審核';
+      case 'draft':
+        bg = SeniorTheme.fullBg;
+        fg = SeniorTheme.fullFg;
         label = '草稿';
       default:
         bg = SeniorTheme.dangerBg;

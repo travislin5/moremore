@@ -26,9 +26,9 @@ Future<Response> onRequest(RequestContext context) {
         return jsonOk(courses.map((c) => c.toJson()).toList());
 
       case HttpMethod.post:
-        requireVendorAdmin(context);
+        final admin = requireVendorAdmin(context);
         final body = await parseJsonBody(context.request);
-        final created = await service.createCourse(body);
+        final created = await service.createCourse(body, createdBy: admin.id);
         return jsonCreated(created.toJson());
 
       default:
