@@ -21,7 +21,7 @@ This repository implements a lean MVP course platform for **senior citizens (樂
 - **Driver**: Use `mysql_client` (never `mysql1`, which is unmaintained and breaks on MySQL 8 `caching_sha2_password`).
 - **Timestamps**: Store all `DATETIME` values in **UTC**. Convert to local timezone (`Asia/Taipei`) in the Flutter UI.
 - **Transactional Enrollment Integrity**:
-  - Enrollment and unenrollment MUST execute inside a single DB transaction using `SELECT ... FOR UPDATE` on the target `courses` row to prevent overbooking.
+  - Enrollment and unenrollment MUST execute inside a single DB transaction using `SELECT ... FOR UPDATE` on the target `courses` row to prevent overbooking, updating `enrollments` (including `cancelled_at`) and appending an immutable record to `enrollment_events` (`enrolled` / `cancelled` / `re_enrolled`).
   - Because `enrollments` has `UNIQUE KEY uk_user_course (user_id, course_id)` and `status ENUM('confirmed', 'cancelled')`, **re-enrollment** after a prior cancellation must update the existing row back to `'confirmed'` (do not fail with a duplicate key error) and increment `enrolled_count` only when transitioning into `'confirmed'`.
   - Keep the DB-level `CHECK (enrolled_count >= 0 AND enrolled_count <= capacity)` intact.
 - **Course Upload & Verification Workflow**:

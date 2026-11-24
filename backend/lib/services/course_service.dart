@@ -233,6 +233,9 @@ class CourseService {
         {'userId': userId, 'courseId': courseId},
       );
 
+      late final String enrollmentId;
+      late final String eventAction;
+
       if (existingEnroll.rows.isNotEmpty) {
         final enrollRow = existingEnroll.rows.first.assoc();
         if (enrollRow['status'] == 'confirmed') {
@@ -241,30 +244,54 @@ class CourseService {
         if (enrolledCount >= capacity) {
           throw const ApiException(HttpStatus.conflict, '很抱歉，此課程名額已滿。');
         }
+        enrollmentId = enrollRow['id']!;
+        eventAction = 're_enrolled';
         await conn.execute(
           '''
           UPDATE enrollments
-          SET status = 'confirmed', enrolled_at = CURRENT_TIMESTAMP
+          SET status = 'confirmed',
+              enrolled_at = CURRENT_TIMESTAMP,
+              cancelled_at = NULL
           WHERE id = :id
           ''',
-          {'id': enrollRow['id']},
+          {'id': enrollmentId},
         );
       } else {
         if (enrolledCount >= capacity) {
           throw const ApiException(HttpStatus.conflict, '很抱歉，此課程名額已滿。');
         }
+        enrollmentId = _uuid.v4();
+        eventAction = 'enrolled';
         await conn.execute(
           '''
-          INSERT INTO enrollments (id, user_id, course_id, status)
-          VALUES (:id, :userId, :courseId, 'confirmed')
+          INSERT INTO enrollments (id, user_id, course_id, status, cancelled_at)
+          VALUES (:id, :userId, :courseId, 'confirmed', NULL)
           ''',
           {
-            'id': _uuid.v4(),
+            'id': enrollmentId,
             'userId': userId,
             'courseId': courseId,
           },
         );
       }
+
+      await conn.execute(
+        '''
+        INSERT INTO enrollment_events (
+          id, enrollment_id, course_id, user_id, action, actor_user_id
+        ) VALUES (
+          :id, :enrollmentId, :courseId, :userId, :action, :actorUserId
+        )
+        ''',
+        {
+          'id': _uuid.v4(),
+          'enrollmentId': enrollmentId,
+          'courseId': courseId,
+          'userId': userId,
+          'action': eventAction,
+          'actorUserId': userId,
+        },
+      );
 
       await conn.execute(
         '''
@@ -314,9 +341,33 @@ class CourseService {
         throw const ApiException(HttpStatus.conflict, '您目前沒有報名此課程。');
       }
 
+      final enrollmentId = existingEnroll.rows.first.assoc()['id']!;
+
       await conn.execute(
-        "UPDATE enrollments SET status = 'cancelled' WHERE id = :id",
-        {'id': existingEnroll.rows.first.assoc()['id']},
+        '''
+        UPDATE enrollments
+        SET status = 'cancelled',
+            cancelled_at = UTC_TIMESTAMP()
+        WHERE id = :id
+        ''',
+        {'id': enrollmentId},
+      );
+
+      await conn.execute(
+        '''
+        INSERT INTO enrollment_events (
+          id, enrollment_id, course_id, user_id, action, actor_user_id
+        ) VALUES (
+          :id, :enrollmentId, :courseId, :userId, 'cancelled', :actorUserId
+        )
+        ''',
+        {
+          'id': _uuid.v4(),
+          'enrollmentId': enrollmentId,
+          'courseId': courseId,
+          'userId': userId,
+          'actorUserId': userId,
+        },
       );
 
       await conn.execute(
@@ -339,6 +390,7 @@ class CourseService {
         e.id AS enrollment_id,
         e.status AS enrollment_status,
         e.enrolled_at AS enrolled_at,
+        e.cancelled_at AS cancelled_at,
         c.*
       FROM enrollments e
       INNER JOIN courses c ON c.id = e.course_id
@@ -353,13 +405,61 @@ class CourseService {
         .toList();
   }
 
-  Future<List<RosterEntry>> getCourseRoster(String courseId) async {
+  /// Returns paginated current roster (confirmed + cancelled) and recent audit events.
+  Future<CourseRosterResponse> getCourseRoster(
+    String courseId, {
+    String status = 'all',
+    int limit = 50,
+    int offset = 0,
+  }) async {
     await getCourseById(courseId);
-    final result = await _db.execute(
+
+    if (!const ['all', 'confirmed', 'cancelled'].contains(status)) {
+      throw const ApiException(
+        HttpStatus.badRequest,
+        'status must be "all", "confirmed", or "cancelled".',
+      );
+    }
+
+    final safeLimit = limit.clamp(1, 200);
+    final safeOffset = offset < 0 ? 0 : offset;
+
+    final countsRes = await _db.execute(
+      '''
+      SELECT status, COUNT(*) AS cnt
+      FROM enrollments
+      WHERE course_id = :courseId
+      GROUP BY status
+      ''',
+      {'courseId': courseId},
+    );
+
+    var confirmedCount = 0;
+    var cancelledCount = 0;
+    for (final row in countsRes.rows) {
+      final map = row.assoc();
+      final cnt = int.tryParse(map['cnt'] ?? '0') ?? 0;
+      if (map['status'] == 'confirmed') {
+        confirmedCount = cnt;
+      } else if (map['status'] == 'cancelled') {
+        cancelledCount = cnt;
+      }
+    }
+
+    final params = <String, dynamic>{'courseId': courseId};
+    var statusFilter = '';
+    if (status != 'all') {
+      statusFilter = 'AND e.status = :status';
+      params['status'] = status;
+    }
+
+    final rosterRes = await _db.execute(
       '''
       SELECT
         e.id AS enrollment_id,
+        e.status AS enrollment_status,
         e.enrolled_at AS enrolled_at,
+        e.cancelled_at AS cancelled_at,
         u.id AS user_id,
         u.display_name,
         u.email,
@@ -367,13 +467,44 @@ class CourseService {
         u.avatar_url
       FROM enrollments e
       INNER JOIN users u ON u.id = e.user_id
-      WHERE e.course_id = :courseId AND e.status = 'confirmed'
-      ORDER BY e.enrolled_at ASC
+      WHERE e.course_id = :courseId $statusFilter
+      ORDER BY
+        CASE WHEN e.status = 'confirmed' THEN 0 ELSE 1 END,
+        e.enrolled_at ASC
+      LIMIT $safeLimit OFFSET $safeOffset
+      ''',
+      params,
+    );
+
+    final eventsRes = await _db.execute(
+      '''
+      SELECT
+        ev.id,
+        ev.enrollment_id,
+        ev.user_id,
+        ev.action,
+        ev.created_at,
+        u.display_name,
+        u.email
+      FROM enrollment_events ev
+      INNER JOIN users u ON u.id = ev.user_id
+      WHERE ev.course_id = :courseId
+      ORDER BY ev.created_at DESC
+      LIMIT 100
       ''',
       {'courseId': courseId},
     );
 
-    return result.rows.map((r) => RosterEntry.fromRow(r.assoc())).toList();
+    return CourseRosterResponse(
+      confirmedCount: confirmedCount,
+      cancelledCount: cancelledCount,
+      limit: safeLimit,
+      offset: safeOffset,
+      entries: rosterRes.rows.map((r) => RosterEntry.fromRow(r.assoc())).toList(),
+      events: eventsRes.rows
+          .map((r) => EnrollmentEvent.fromRow(r.assoc()))
+          .toList(),
+    );
   }
 
   Map<String, dynamic> _validateCoursePayload(

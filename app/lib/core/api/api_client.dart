@@ -236,16 +236,23 @@ class ApiClient {
     });
   }
 
-  Future<List<RosterEntry>> fetchCourseRoster(String courseId) {
+  Future<CourseRoster> fetchCourseRoster(
+    String courseId, {
+    String status = 'all',
+    int limit = 100,
+    int offset = 0,
+  }) {
     return _safeCall(() async {
       final res = await _http.get(
-        _uri('/courses/$courseId/roster'),
+        _uri('/courses/$courseId/roster', {
+          'status': status,
+          'limit': '$limit',
+          'offset': '$offset',
+        }),
         headers: _headers(),
       );
-      final list = _decode(res) as List<dynamic>;
-      return list
-          .map((e) => RosterEntry.fromJson(e as Map<String, dynamic>))
-          .toList();
+      final data = _decode(res) as Map<String, dynamic>;
+      return CourseRoster.fromJson(data);
     });
   }
 }

@@ -12,7 +12,17 @@ Future<Response> onRequest(RequestContext context, String id) {
     }
 
     requireVendorAdmin(context);
-    final roster = await context.read<CourseService>().getCourseRoster(id);
-    return jsonOk(roster.map((e) => e.toJson()).toList());
+    final query = context.request.uri.queryParameters;
+    final status = query['status'] ?? 'all';
+    final limit = int.tryParse(query['limit'] ?? '') ?? 50;
+    final offset = int.tryParse(query['offset'] ?? '') ?? 0;
+
+    final roster = await context.read<CourseService>().getCourseRoster(
+          id,
+          status: status,
+          limit: limit,
+          offset: offset,
+        );
+    return jsonOk(roster.toJson());
   });
 }
