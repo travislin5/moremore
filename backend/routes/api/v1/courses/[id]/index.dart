@@ -17,14 +17,16 @@ Future<Response> onRequest(RequestContext context, String id) {
         return jsonOk(course.toJson());
 
       case HttpMethod.put:
-        requireVendorAdmin(context);
+        final admin = requireVendorAdmin(context);
         final body = await parseJsonBody(context.request);
-        final updated = await service.updateCourse(id, body);
+        final updated =
+            await service.updateCourse(id, body, actorUserId: admin.id);
         return jsonOk(updated.toJson());
 
       case HttpMethod.delete:
-        requireVendorAdmin(context);
-        final cancelled = await service.cancelCourse(id);
+        final admin = requireVendorAdmin(context);
+        final cancelled =
+            await service.cancelCourse(id, actorUserId: admin.id);
         return jsonOk(cancelled.toJson());
 
       default:

@@ -290,11 +290,13 @@ class _SeniorCourseDetailScreenState extends State<SeniorCourseDetailScreen> {
                                 children: [
                                   _DetailRow(
                                     icon: Icons.schedule_rounded,
-                                    label: '時間',
-                                    value: DateFormatters.courseSchedule(
-                                      course.startTime,
-                                      course.endTime,
-                                    ),
+                                    label: course.isRecurring ? '上課時段（期課）' : '時間',
+                                    value: course.isRecurring
+                                        ? '${DateFormatters.primaryCourseSchedule(course)}\n${DateFormatters.recurringRangeLine(course) ?? ""}'
+                                        : DateFormatters.courseSchedule(
+                                            course.startTime,
+                                            course.endTime,
+                                          ),
                                   ),
                                   const Divider(height: 24),
                                   _DetailRow(
@@ -317,11 +319,83 @@ class _SeniorCourseDetailScreenState extends State<SeniorCourseDetailScreen> {
                                     value:
                                         '剩 ${course.remainingSeats} 名（共 ${course.capacity} 名）',
                                   ),
+                                  const Divider(height: 24),
+                                  _DetailRow(
+                                    icon: Icons.payments_outlined,
+                                    label: '費用',
+                                    value: course.isFree
+                                        ? '免費參加'
+                                        : '${course.priceLabel}（現場繳費）',
+                                    valueColor: course.isFree
+                                        ? SeniorTheme.availableFg
+                                        : SeniorTheme.primaryDark,
+                                  ),
                                 ],
                               ),
                             ),
                           ),
                           const SizedBox(height: 20),
+                          if (course.isRecurring &&
+                              course.sessions.isNotEmpty) ...[
+                            Text(
+                              '上課日期一覽（共 ${course.sessions.length} 堂）',
+                              style: textTheme.headlineSmall,
+                            ),
+                            const SizedBox(height: 10),
+                            Card(
+                              child: Padding(
+                                padding: const EdgeInsets.all(16),
+                                child: Column(
+                                  children: course.sessions.map((s) {
+                                    return Padding(
+                                      padding: const EdgeInsets.symmetric(
+                                        vertical: 6,
+                                      ),
+                                      child: Row(
+                                        children: [
+                                          Container(
+                                            padding: const EdgeInsets.symmetric(
+                                              horizontal: 10,
+                                              vertical: 4,
+                                            ),
+                                            decoration: BoxDecoration(
+                                              color: SeniorTheme.primarySoft,
+                                              borderRadius:
+                                                  BorderRadius.circular(8),
+                                            ),
+                                            child: Text(
+                                              '第 ${s.sessionNumber} 堂',
+                                              style: const TextStyle(
+                                                fontSize: 16,
+                                                fontWeight: FontWeight.w800,
+                                                color: SeniorTheme.primaryDark,
+                                              ),
+                                            ),
+                                          ),
+                                          const SizedBox(width: 12),
+                                          Expanded(
+                                            child: Text(
+                                              DateFormatters
+                                                  .seniorCompactSchedule(
+                                                s.startTime,
+                                                s.endTime,
+                                              ),
+                                              style: const TextStyle(
+                                                fontSize: 18,
+                                                fontWeight: FontWeight.w600,
+                                                color: SeniorTheme.ink,
+                                              ),
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    );
+                                  }).toList(),
+                                ),
+                              ),
+                            ),
+                            const SizedBox(height: 20),
+                          ],
                           Text('課程介紹', style: textTheme.headlineSmall),
                           const SizedBox(height: 10),
                           Card(
@@ -409,7 +483,11 @@ class _SeniorCourseDetailScreenState extends State<SeniorCourseDetailScreen> {
           minimumSize: const Size(double.infinity, 64),
         ),
         icon: const Icon(Icons.how_to_reg_rounded, size: 28),
-        label: Text(_submitting ? '報名中...' : '一鍵報名'),
+        label: Text(
+          _submitting
+              ? '報名中...'
+              : (course.isFree ? '一鍵免費報名' : '一鍵報名（${course.priceLabel}）'),
+        ),
       ),
     );
   }
@@ -482,11 +560,13 @@ class _DetailRow extends StatelessWidget {
     required this.icon,
     required this.label,
     required this.value,
+    this.valueColor,
   });
 
   final IconData icon;
   final String label;
   final String value;
+  final Color? valueColor;
 
   @override
   Widget build(BuildContext context) {
@@ -510,10 +590,10 @@ class _DetailRow extends StatelessWidget {
               const SizedBox(height: 4),
               Text(
                 value,
-                style: const TextStyle(
+                style: TextStyle(
                   fontSize: 20,
                   fontWeight: FontWeight.w700,
-                  color: SeniorTheme.ink,
+                  color: valueColor ?? SeniorTheme.ink,
                 ),
               ),
             ],

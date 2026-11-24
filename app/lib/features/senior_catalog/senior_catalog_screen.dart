@@ -10,19 +10,20 @@ class SeniorCatalogScreen extends StatefulWidget {
     required this.auth,
     required this.refreshSignal,
     required this.onEnrollmentChanged,
+    this.onCourseCountChanged,
     super.key,
   });
 
   final AuthController auth;
   final int refreshSignal;
   final VoidCallback onEnrollmentChanged;
+  final ValueChanged<int>? onCourseCountChanged;
 
   @override
   State<SeniorCatalogScreen> createState() => _SeniorCatalogScreenState();
 }
 
 class _SeniorCatalogScreenState extends State<SeniorCatalogScreen> {
-  // Short labels on UI mapped to DB category values so chips never crowd or clip.
   static const _categories = [
     ('全部', '全部'),
     ('數位科技', '數位'),
@@ -60,6 +61,9 @@ class _SeniorCatalogScreenState extends State<SeniorCatalogScreen> {
           await widget.auth.api.fetchCourses(category: _selectedCategory);
       if (mounted) {
         setState(() => _courses = list);
+        if (_selectedCategory == '全部') {
+          widget.onCourseCountChanged?.call(list.length);
+        }
       }
     } catch (e) {
       if (mounted) {
@@ -92,52 +96,59 @@ class _SeniorCatalogScreenState extends State<SeniorCatalogScreen> {
   Widget build(BuildContext context) {
     return Column(
       children: [
-        // Overflow-proof category bar (no fixed height — grows naturally with large fonts)
-        Container(
-          width: double.infinity,
-          color: SeniorTheme.surface,
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-          child: SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
-            child: Row(
-              children: _categories.map((entry) {
-                final (dbValue, shortLabel) = entry;
-                final selected = dbValue == _selectedCategory;
-                return Padding(
-                  padding: const EdgeInsets.only(right: 10),
-                  child: ChoiceChip(
-                    label: Text(
-                      shortLabel,
-                      style: TextStyle(
-                        fontSize: 19,
-                        fontWeight: FontWeight.w800,
-                        color: selected ? Colors.white : SeniorTheme.ink,
+        // Spacious, clean category pills with generous breathing room
+        Padding(
+          padding: const EdgeInsets.fromLTRB(20, 18, 20, 14),
+          child: SizedBox(
+            width: double.infinity,
+            child: SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              child: Row(
+                children: _categories.map((entry) {
+                  final (dbValue, shortLabel) = entry;
+                  final selected = dbValue == _selectedCategory;
+                  return Padding(
+                    padding: const EdgeInsets.only(right: 12),
+                    child: Material(
+                      color: selected ? SeniorTheme.ink : SeniorTheme.surface,
+                      borderRadius: BorderRadius.circular(999),
+                      child: InkWell(
+                        borderRadius: BorderRadius.circular(999),
+                        onTap: () {
+                          setState(() => _selectedCategory = dbValue);
+                          _loadCourses();
+                        },
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 22,
+                            vertical: 12,
+                          ),
+                          decoration: BoxDecoration(
+                            borderRadius: BorderRadius.circular(999),
+                            border: Border.all(
+                              color: selected
+                                  ? SeniorTheme.ink
+                                  : SeniorTheme.border,
+                              width: 1.2,
+                            ),
+                          ),
+                          child: Text(
+                            shortLabel,
+                            style: TextStyle(
+                              fontSize: 18,
+                              fontWeight: FontWeight.w700,
+                              color: selected ? Colors.white : SeniorTheme.ink,
+                            ),
+                          ),
+                        ),
                       ),
                     ),
-                    selected: selected,
-                    showCheckmark: false,
-                    selectedColor: SeniorTheme.primary,
-                    backgroundColor: SeniorTheme.background,
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 14,
-                      vertical: 10,
-                    ),
-                    side: BorderSide(
-                      color:
-                          selected ? SeniorTheme.primary : SeniorTheme.cardBorder,
-                      width: 1.6,
-                    ),
-                    onSelected: (_) {
-                      setState(() => _selectedCategory = dbValue);
-                      _loadCourses();
-                    },
-                  ),
-                );
-              }).toList(),
+                  );
+                }).toList(),
+              ),
             ),
           ),
         ),
-        const Divider(height: 1, color: SeniorTheme.border),
         Expanded(child: _buildBody()),
       ],
     );
@@ -204,12 +215,12 @@ class _SeniorCatalogScreenState extends State<SeniorCatalogScreen> {
     return RefreshIndicator(
       onRefresh: _loadCourses,
       child: ListView.separated(
-        padding: const EdgeInsets.fromLTRB(16, 16, 16, 28),
+        padding: const EdgeInsets.fromLTRB(20, 4, 20, 32),
         itemCount: _courses.length,
-        separatorBuilder: (_, __) => const SizedBox(height: 18),
+        separatorBuilder: (_, __) => const SizedBox(height: 22),
         itemBuilder: (context, index) {
           final course = _courses[index];
-          return _SeniorCourseCard(
+          return _MagazineCourseCard(
             course: course,
             onTap: () => _openDetail(course),
           );
@@ -219,8 +230,13 @@ class _SeniorCatalogScreenState extends State<SeniorCatalogScreen> {
   }
 }
 
-class _SeniorCourseCard extends StatelessWidget {
-  const _SeniorCourseCard({
+/// Clean, warm editorial course card:
+/// - Cover photo with ONE crisp status pill (zero badge clutter)
+/// - Category + Online/實體 eyebrow line above title
+/// - Highlighted date box & visual seat progress bar
+/// - Big 58dp primary CTA button
+class _MagazineCourseCard extends StatelessWidget {
+  const _MagazineCourseCard({
     required this.course,
     required this.onTap,
   });
@@ -232,113 +248,261 @@ class _SeniorCourseCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final textTheme = Theme.of(context).textTheme;
 
-    // High-contrast full-width status banner across the top of each card.
-    final (bandBg, bandFg, bandIcon, bandText, ctaText) = course.isEnrolled
-        ? (
-            SeniorTheme.enrolledBg,
-            SeniorTheme.enrolledFg,
-            Icons.check_circle_rounded,
-            '您已報名',
-            '查看報名詳情',
-          )
-        : course.isFull
+    final (pillBg, pillFg, pillIcon, pillText, barColor, ctaText) =
+        course.isEnrolled
             ? (
-                SeniorTheme.fullBg,
-                SeniorTheme.fullFg,
-                Icons.block_rounded,
-                '已額滿',
-                '查看課程介紹',
+                SeniorTheme.enrolledBg,
+                SeniorTheme.enrolledFg,
+                Icons.check_circle_rounded,
+                '您已報名',
+                SeniorTheme.enrolledFg,
+                '查看報名詳情',
               )
-            : course.remainingSeats <= 3
+            : course.isFull
                 ? (
-                    SeniorTheme.warningBg,
-                    SeniorTheme.warningFg,
-                    Icons.local_fire_department_rounded,
-                    '剩 ${course.remainingSeats} 名額',
-                    '看詳情・報名',
+                    SeniorTheme.fullBg,
+                    SeniorTheme.fullFg,
+                    Icons.block_rounded,
+                    '已額滿',
+                    SeniorTheme.fullFg,
+                    '查看課程介紹',
                   )
-                : (
-                    SeniorTheme.availableBg,
-                    SeniorTheme.availableFg,
-                    Icons.event_seat_rounded,
-                    '可報名・剩 ${course.remainingSeats} 名',
-                    '看詳情・報名',
-                  );
+                : course.remainingSeats <= 3
+                    ? (
+                        SeniorTheme.warningBg,
+                        SeniorTheme.warningFg,
+                        Icons.local_fire_department_rounded,
+                        '剩 ${course.remainingSeats} 名額',
+                        const Color(0xFFD97706),
+                        '看詳情・報名',
+                      )
+                    : (
+                        SeniorTheme.availableBg,
+                        SeniorTheme.availableFg,
+                        Icons.event_seat_rounded,
+                        '可報名・剩 ${course.remainingSeats} 名',
+                        SeniorTheme.availableFg,
+                        '看詳情・報名',
+                      );
+
+    final fillRatio = course.capacity > 0
+        ? (course.enrolledCount / course.capacity).clamp(0.0, 1.0)
+        : 0.0;
 
     return Card(
       clipBehavior: Clip.antiAlias,
+      elevation: 2,
+      shadowColor: Colors.black12,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(20),
+        side: const BorderSide(color: SeniorTheme.border, width: 1),
+      ),
       child: InkWell(
         onTap: onTap,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            // Instant-recognition color status header
-            Container(
-              color: bandBg,
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-              child: Row(
-                children: [
-                  Icon(bandIcon, size: 24, color: bandFg),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: Text(
-                      bandText,
-                      style: TextStyle(
-                        fontSize: 19,
-                        fontWeight: FontWeight.w900,
-                        color: bandFg,
-                      ),
-                    ),
-                  ),
-                  Text(
-                    course.isOnline ? '線上' : '實體',
-                    style: TextStyle(
-                      fontSize: 17,
-                      fontWeight: FontWeight.w800,
-                      color: bandFg,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            if (course.coverImageUrl != null &&
-                course.coverImageUrl!.isNotEmpty)
-              SizedBox(
-                height: 150,
-                child: Image.network(
-                  course.coverImageUrl!,
-                  fit: BoxFit.cover,
-                  errorBuilder: (_, __, ___) => const SizedBox.shrink(),
+            // Cover photo with ONE crisp status pill
+            Stack(
+              children: [
+                _CoverVisual(
+                  imageUrl: course.coverImageUrl,
+                  category: course.category,
                 ),
-              ),
+                Positioned(
+                  top: 14,
+                  left: 14,
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 13,
+                      vertical: 7,
+                    ),
+                    decoration: BoxDecoration(
+                      color: pillBg,
+                      borderRadius: BorderRadius.circular(999),
+                      boxShadow: const [
+                        BoxShadow(
+                          color: Colors.black26,
+                          blurRadius: 8,
+                          offset: Offset(0, 2),
+                        ),
+                      ],
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(pillIcon, size: 19, color: pillFg),
+                        const SizedBox(width: 6),
+                        Text(
+                          pillText,
+                          style: TextStyle(
+                            fontSize: 16,
+                            fontWeight: FontWeight.w800,
+                            color: pillFg,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ],
+            ),
             Padding(
-              padding: const EdgeInsets.all(18),
+              padding: const EdgeInsets.fromLTRB(20, 18, 20, 20),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
+                  // Clean eyebrow metadata + unmistakable Price Pill (免費 / NT$ XXX)
+                  SizedBox(
+                    width: double.infinity,
+                    child: Wrap(
+                      alignment: WrapAlignment.spaceBetween,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      spacing: 8,
+                      runSpacing: 6,
+                      children: [
+                        Text(
+                          '${course.category}  ・  ${course.isOnline ? "線上" : "實體"}'
+                          '${course.isRecurring ? "  ・  期課 ${course.totalSessions} 堂" : ""}',
+                          style: const TextStyle(
+                            fontSize: 16,
+                            fontWeight: FontWeight.w700,
+                            color: SeniorTheme.primary,
+                          ),
+                        ),
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 12,
+                            vertical: 4,
+                          ),
+                          decoration: BoxDecoration(
+                            color: course.isFree
+                                ? SeniorTheme.availableBg
+                                : SeniorTheme.primarySoft,
+                            borderRadius: BorderRadius.circular(999),
+                          ),
+                          child: Text(
+                            course.priceLabel,
+                            style: TextStyle(
+                              fontSize: 16,
+                              fontWeight: FontWeight.w900,
+                              color: course.isFree
+                                  ? SeniorTheme.availableFg
+                                  : SeniorTheme.primaryDark,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 8),
                   Text(
                     course.title,
                     style: textTheme.headlineSmall,
                   ),
                   const SizedBox(height: 14),
-                  _ConciseInfoRow(
-                    icon: Icons.calendar_today_rounded,
-                    text: DateFormatters.seniorCompactSchedule(
-                      course.startTime,
-                      course.endTime,
+                  // Clean tinted Date Callout Strip
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 14,
+                      vertical: 12,
+                    ),
+                    decoration: BoxDecoration(
+                      color: SeniorTheme.primarySoft,
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Padding(
+                          padding: EdgeInsets.only(top: 2),
+                          child: Icon(
+                            Icons.calendar_month_rounded,
+                            size: 22,
+                            color: SeniorTheme.primary,
+                          ),
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                DateFormatters.primaryCourseSchedule(course),
+                                style: const TextStyle(
+                                  fontSize: 19,
+                                  fontWeight: FontWeight.w800,
+                                  color: SeniorTheme.ink,
+                                ),
+                              ),
+                              if (DateFormatters.recurringRangeLine(course) !=
+                                  null) ...[
+                                const SizedBox(height: 3),
+                                Text(
+                                  DateFormatters.recurringRangeLine(course)!,
+                                  style: const TextStyle(
+                                    fontSize: 16,
+                                    fontWeight: FontWeight.w700,
+                                    color: SeniorTheme.primaryDark,
+                                  ),
+                                ),
+                              ],
+                            ],
+                          ),
+                        ),
+                      ],
                     ),
                   ),
-                  const SizedBox(height: 10),
+                  const SizedBox(height: 14),
                   _ConciseInfoRow(
                     icon: course.isOnline
                         ? Icons.videocam_rounded
                         : Icons.location_on_rounded,
                     text: course.isOnline ? '線上視訊上課' : course.locationOrLink,
                   ),
-                  const SizedBox(height: 10),
+                  const SizedBox(height: 8),
                   _ConciseInfoRow(
                     icon: Icons.person_rounded,
                     text: course.instructorName,
+                  ),
+                  const SizedBox(height: 16),
+                  SizedBox(
+                    width: double.infinity,
+                    child: Wrap(
+                      alignment: WrapAlignment.spaceBetween,
+                      spacing: 8,
+                      runSpacing: 4,
+                      children: [
+                        Text(
+                          '已報名 ${course.enrolledCount} / ${course.capacity} 人',
+                          style: const TextStyle(
+                            fontSize: 16,
+                            fontWeight: FontWeight.w600,
+                            color: SeniorTheme.inkSecondary,
+                          ),
+                        ),
+                        Text(
+                          course.isFull
+                              ? '名額已滿'
+                              : '尚餘 ${course.remainingSeats} 名',
+                          style: TextStyle(
+                            fontSize: 16,
+                            fontWeight: FontWeight.w800,
+                            color: pillFg,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(999),
+                    child: LinearProgressIndicator(
+                      value: fillRatio,
+                      minHeight: 8,
+                      backgroundColor: const Color(0xFFECEEF2),
+                      valueColor: AlwaysStoppedAnimation<Color>(barColor),
+                    ),
                   ),
                   const SizedBox(height: 18),
                   SizedBox(
@@ -349,7 +513,7 @@ class _SeniorCourseCard extends StatelessWidget {
                               foregroundColor: SeniorTheme.enrolledFg,
                               side: const BorderSide(
                                 color: SeniorTheme.enrolledFg,
-                                width: 2,
+                                width: 1.8,
                               ),
                             ),
                             onPressed: onTap,
@@ -375,6 +539,47 @@ class _SeniorCourseCard extends StatelessWidget {
   }
 }
 
+class _CoverVisual extends StatelessWidget {
+  const _CoverVisual({
+    required this.imageUrl,
+    required this.category,
+  });
+
+  final String? imageUrl;
+  final String category;
+
+  Widget _fallback() {
+    return Container(
+      height: 180,
+      width: double.infinity,
+      color: SeniorTheme.primarySoft,
+      alignment: Alignment.center,
+      child: const Icon(
+        Icons.menu_book_rounded,
+        size: 52,
+        color: SeniorTheme.primary,
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (imageUrl == null || imageUrl!.isEmpty) {
+      return _fallback();
+    }
+
+    return SizedBox(
+      height: 190,
+      width: double.infinity,
+      child: Image.network(
+        imageUrl!,
+        fit: BoxFit.cover,
+        errorBuilder: (_, __, ___) => _fallback(),
+      ),
+    );
+  }
+}
+
 class _ConciseInfoRow extends StatelessWidget {
   const _ConciseInfoRow({
     required this.icon,
@@ -391,7 +596,7 @@ class _ConciseInfoRow extends StatelessWidget {
       children: [
         Padding(
           padding: const EdgeInsets.only(top: 3),
-          child: Icon(icon, size: 24, color: SeniorTheme.primary),
+          child: Icon(icon, size: 21, color: SeniorTheme.inkSecondary),
         ),
         const SizedBox(width: 10),
         Expanded(

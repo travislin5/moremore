@@ -380,12 +380,21 @@ class _SeniorScheduleScreenState extends State<SeniorScheduleScreen> {
                       ),
                       const SizedBox(height: 12),
                       Text(
-                        DateFormatters.seniorCompactSchedule(
-                          course.startTime,
-                          course.endTime,
-                        ),
+                        DateFormatters.primaryCourseSchedule(course),
                         style: Theme.of(context).textTheme.bodyLarge,
                       ),
+                      if (DateFormatters.recurringRangeLine(course) !=
+                          null) ...[
+                        const SizedBox(height: 4),
+                        Text(
+                          DateFormatters.recurringRangeLine(course)!,
+                          style: const TextStyle(
+                            fontSize: 17,
+                            fontWeight: FontWeight.w700,
+                            color: SeniorTheme.primaryDark,
+                          ),
+                        ),
+                      ],
                       const SizedBox(height: 8),
                       Text(
                         '${course.isOnline ? "線上：" : ""}${course.locationOrLink}',

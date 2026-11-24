@@ -37,7 +37,7 @@ class UserEnrollment {
 
   bool get isAttended => attendanceStatus == 'attended';
   bool get isNoShow => attendanceStatus == 'no_show';
-  bool get hasEnded => !course.endTime.isAfter(DateTime.now().toUtc());
+  bool get hasEnded => !course.effectiveEndTimeUtc.isAfter(DateTime.now().toUtc());
 
   /// Shown in the "歷史紀錄" tab once checked in, marked no-show, or ended.
   bool get isHistory => isAttended || isNoShow || hasEnded;

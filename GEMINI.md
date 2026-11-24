@@ -25,6 +25,9 @@ This repository implements a lean MVP course platform for **senior citizens (樂
   - **Attendance & Completion (Option A)**: `enrollments.attendance_status` (`pending` | `attended` | `no_show`) is managed strictly by Admin check-in (`POST /api/v1/courses/:id/enrollments/:enrollmentId/attendance`). Only `attended` classes show as **「已完成上課」** under 「我的課 → 歷史紀錄」; enrolling or cancelling is blocked after `end_time` or once checked in.
   - Because `enrollments` has `UNIQUE KEY uk_user_course (user_id, course_id)` and `status ENUM('confirmed', 'cancelled')`, **re-enrollment** after a prior cancellation must update the existing row back to `'confirmed'` (do not fail with a duplicate key error) and increment `enrolled_count` only when transitioning into `'confirmed'`.
   - Keep the DB-level `CHECK (enrolled_count >= 0 AND enrolled_count <= capacity)` intact.
+- **Single & Seasonal Recurring Courses**:
+  - `courses.schedule_type` (`single` | `recurring`), `recurrence_days` (ISO weekdays `1..7`), `series_end_date`, and `total_sessions` support both one-time workshops and seasonal weekly classes (e.g. Mar–May every Tuesday).
+  - Creating or updating a course atomically generates individual rows in `course_sessions` (`session_number`, `start_time`, `end_time`, `status`) so detail views show exact dates and future per-week attendance/holiday skips require zero schema changes. Seniors enroll once at the `course` level for the whole season.
 - **Course Upload & Verification Workflow**:
   - Newly uploaded courses (`POST /api/v1/courses`) default to `status = 'pending_review'` (hidden from public users) and record `created_by`.
   - Admin review (`POST /api/v1/courses/:id/verify`) supports 3 decisions (`approved` → `published`, `needs_revision` with required `notes`, and `rejected` with required `notes`), updates `review_notes`/`verified_by`/`verified_at`, and appends to `course_review_events`. Only `published` courses appear on the user-facing frontend.

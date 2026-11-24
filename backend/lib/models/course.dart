@@ -1,4 +1,97 @@
+import 'dart:convert';
+
 import 'package:senior_course_backend/db/database.dart';
+
+class CourseHistoryEvent {
+  const CourseHistoryEvent({
+    required this.id,
+    required this.decision,
+    required this.revisionNumber,
+    required this.createdAt,
+    this.notes,
+    this.changes,
+    this.actorName,
+    this.actorEmail,
+  });
+
+  factory CourseHistoryEvent.fromRow(Map<String, String?> row) {
+    Map<String, dynamic>? parsedChanges;
+    final rawChanges = row['changes_json'];
+    if (rawChanges != null && rawChanges.trim().isNotEmpty) {
+      try {
+        final decoded = jsonDecode(rawChanges);
+        if (decoded is Map<String, dynamic>) {
+          parsedChanges = decoded;
+        }
+      } catch (_) {}
+    }
+
+    return CourseHistoryEvent(
+      id: row['id'] ?? '',
+      decision: row['decision'] ?? 'edited',
+      revisionNumber: int.tryParse(row['revision_number'] ?? '1') ?? 1,
+      notes: row['notes'],
+      changes: parsedChanges,
+      actorName: row['actor_name'],
+      actorEmail: row['actor_email'],
+      createdAt: parseUtcDateTime(row['created_at']!),
+    );
+  }
+
+  final String id;
+  final String decision;
+  final int revisionNumber;
+  final String? notes;
+  final Map<String, dynamic>? changes;
+  final String? actorName;
+  final String? actorEmail;
+  final DateTime createdAt;
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'action': decision,
+        'revisionNumber': revisionNumber,
+        'notes': notes,
+        'changes': changes,
+        'actorName': actorName,
+        'actorEmail': actorEmail,
+        'createdAt': createdAt.toIso8601String(),
+      };
+}
+
+class CourseSession {
+  const CourseSession({
+    required this.id,
+    required this.sessionNumber,
+    required this.startTime,
+    required this.endTime,
+    required this.status,
+  });
+
+  factory CourseSession.fromRow(Map<String, String?> row) {
+    return CourseSession(
+      id: row['id'] ?? '',
+      sessionNumber: int.tryParse(row['session_number'] ?? '1') ?? 1,
+      startTime: parseUtcDateTime(row['start_time']!),
+      endTime: parseUtcDateTime(row['end_time']!),
+      status: row['status'] ?? 'scheduled',
+    );
+  }
+
+  final String id;
+  final int sessionNumber;
+  final DateTime startTime;
+  final DateTime endTime;
+  final String status;
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'sessionNumber': sessionNumber,
+        'startTime': startTime.toIso8601String(),
+        'endTime': endTime.toIso8601String(),
+        'status': status,
+      };
+}
 
 class Course {
   const Course({
@@ -11,18 +104,42 @@ class Course {
     required this.isOnline,
     required this.startTime,
     required this.endTime,
+    required this.scheduleType,
+    required this.recurrenceDays,
+    required this.totalSessions,
     required this.capacity,
     required this.enrolledCount,
+    required this.priceTwd,
     required this.status,
+    this.revisionNumber = 1,
+    this.seriesEndDate,
     this.reviewNotes,
     this.coverImageUrl,
     this.createdBy,
     this.verifiedBy,
     this.verifiedAt,
     this.myEnrollmentStatus,
+    this.sessions = const [],
   });
 
-  factory Course.fromRow(Map<String, String?> row) {
+  factory Course.fromRow(
+    Map<String, String?> row, {
+    List<CourseSession> sessions = const [],
+  }) {
+    final rawDays = row['recurrence_days'] ?? '';
+    final parsedDays = rawDays
+        .split(',')
+        .map((s) => int.tryParse(s.trim()))
+        .whereType<int>()
+        .where((d) => d >= 1 && d <= 7)
+        .toList()
+      ..sort();
+
+    final rawEndDate = row['series_end_date'];
+    final normalizedEndDate = (rawEndDate != null && rawEndDate.trim().isNotEmpty)
+        ? rawEndDate.trim().split(' ').first.split('T').first
+        : null;
+
     return Course(
       id: row['id'] ?? '',
       title: row['title'] ?? '',
@@ -34,9 +151,15 @@ class Course {
       isOnline: parseMySqlBool(row['is_online']),
       startTime: parseUtcDateTime(row['start_time']!),
       endTime: parseUtcDateTime(row['end_time']!),
+      scheduleType: row['schedule_type'] ?? 'single',
+      recurrenceDays: parsedDays,
+      seriesEndDate: normalizedEndDate,
+      totalSessions: int.tryParse(row['total_sessions'] ?? '1') ?? 1,
       capacity: int.tryParse(row['capacity'] ?? '0') ?? 0,
       enrolledCount: int.tryParse(row['enrolled_count'] ?? '0') ?? 0,
+      priceTwd: int.tryParse(row['price_twd'] ?? '0') ?? 0,
       status: row['status'] ?? 'pending_review',
+      revisionNumber: int.tryParse(row['revision_number'] ?? '1') ?? 1,
       reviewNotes: row['review_notes'],
       createdBy: row['created_by'],
       verifiedBy: row['verified_by'],
@@ -44,6 +167,7 @@ class Course {
           ? parseUtcDateTime(row['verified_at']!)
           : null,
       myEnrollmentStatus: row['my_enrollment_status'],
+      sessions: sessions,
     );
   }
 
@@ -57,15 +181,23 @@ class Course {
   final bool isOnline;
   final DateTime startTime;
   final DateTime endTime;
+  final String scheduleType; // single | recurring
+  final List<int> recurrenceDays; // ISO weekdays 1=Mon..7=Sun
+  final String? seriesEndDate; // YYYY-MM-DD
+  final int totalSessions;
   final int capacity;
   final int enrolledCount;
+  final int priceTwd;
   final String status;
+  final int revisionNumber;
   final String? reviewNotes;
   final String? createdBy;
   final String? verifiedBy;
   final DateTime? verifiedAt;
   final String? myEnrollmentStatus;
+  final List<CourseSession> sessions;
 
+  bool get isRecurring => scheduleType == 'recurring';
   int get remainingSeats => (capacity - enrolledCount).clamp(0, capacity);
 
   Map<String, dynamic> toJson() => {
@@ -79,14 +211,22 @@ class Course {
         'isOnline': isOnline,
         'startTime': startTime.toIso8601String(),
         'endTime': endTime.toIso8601String(),
+        'scheduleType': scheduleType,
+        'recurrenceDays': recurrenceDays,
+        'seriesEndDate': seriesEndDate,
+        'totalSessions': totalSessions,
         'capacity': capacity,
         'enrolledCount': enrolledCount,
         'remainingSeats': remainingSeats,
+        'priceTwd': priceTwd,
         'status': status,
+        'revisionNumber': revisionNumber,
         'reviewNotes': reviewNotes,
         'createdBy': createdBy,
         'verifiedBy': verifiedBy,
         'verifiedAt': verifiedAt?.toIso8601String(),
         'myEnrollmentStatus': myEnrollmentStatus,
+        if (sessions.isNotEmpty)
+          'sessions': sessions.map((s) => s.toJson()).toList(),
       };
 }

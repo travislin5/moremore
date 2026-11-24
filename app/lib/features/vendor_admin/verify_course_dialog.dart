@@ -157,16 +157,26 @@ class _VerifyCourseDialogState extends State<VerifyCourseDialog> {
               ),
               const SizedBox(height: 10),
               _PreviewRow(label: '課程分類', value: c.category),
+              _PreviewRow(
+                label: '上課類型',
+                value: c.isRecurring ? '期課（共 ${c.totalSessions} 堂）' : '單次課程',
+              ),
               _PreviewRow(label: '授課講師', value: c.instructorName),
               _PreviewRow(
                 label: '上課時間',
-                value: DateFormatters.courseSchedule(c.startTime, c.endTime),
+                value: c.isRecurring
+                    ? '${DateFormatters.primaryCourseSchedule(c)}\n${DateFormatters.recurringRangeLine(c) ?? ""}'
+                    : DateFormatters.courseSchedule(c.startTime, c.endTime),
               ),
               _PreviewRow(
                 label: c.isOnline ? '線上連結' : '上課地點',
                 value: c.locationOrLink,
               ),
               _PreviewRow(label: '名額上限', value: '${c.capacity} 人'),
+              _PreviewRow(
+                label: '課程費用',
+                value: c.isFree ? '免費' : '${c.priceLabel}（現場繳費）',
+              ),
               const SizedBox(height: 6),
               Text(
                 c.description,

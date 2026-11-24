@@ -3,6 +3,7 @@ import 'package:senior_course_app/core/auth/auth_controller.dart';
 import 'package:senior_course_app/core/theme/senior_theme.dart';
 import 'package:senior_course_app/core/utils/date_formatters.dart';
 import 'package:senior_course_app/features/vendor_admin/course_form_dialog.dart';
+import 'package:senior_course_app/features/vendor_admin/course_history_dialog.dart';
 import 'package:senior_course_app/features/vendor_admin/roster_dialog.dart';
 import 'package:senior_course_app/features/vendor_admin/verify_course_dialog.dart';
 import 'package:senior_course_app/models/course.dart';
@@ -75,7 +76,14 @@ class _VendorDashboardScreenState extends State<VendorDashboardScreen> {
       if (mounted && existing == null) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
-            content: Text('課程已上傳！請點擊「審核並發布」通過後，用戶端即可看到。'),
+            content: Text('課程已上傳！請點擊「進行審核」通過後，用戶端即可看到。'),
+          ),
+        );
+      } else if (mounted && existing != null && existing.isNeedsRevision) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('修改完成！課程已重新送回「待審核」狀態。'),
+            backgroundColor: SeniorTheme.primary,
           ),
         );
       }
@@ -116,6 +124,16 @@ class _VendorDashboardScreenState extends State<VendorDashboardScreen> {
     await showDialog<void>(
       context: context,
       builder: (_) => RosterDialog(
+        api: widget.auth.api,
+        course: course,
+      ),
+    );
+  }
+
+  Future<void> _openHistory(Course course) async {
+    await showDialog<void>(
+      context: context,
+      builder: (_) => CourseHistoryDialog(
         api: widget.auth.api,
         course: course,
       ),
@@ -357,6 +375,44 @@ class _VendorDashboardScreenState extends State<VendorDashboardScreen> {
                         ),
                         backgroundColor: SeniorTheme.background,
                       ),
+                      Chip(
+                        label: Text(
+                          course.isRecurring
+                              ? '期課・共 ${course.totalSessions} 堂'
+                              : '單次課程',
+                          style: const TextStyle(
+                            fontSize: 15,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                        backgroundColor: SeniorTheme.background,
+                      ),
+                      if (course.revisionNumber > 1)
+                        Chip(
+                          label: Text(
+                            '第 ${course.revisionNumber} 版',
+                            style: const TextStyle(
+                              fontSize: 14,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                          backgroundColor: SeniorTheme.background,
+                        ),
+                      Chip(
+                        label: Text(
+                          course.priceLabel,
+                          style: TextStyle(
+                            fontSize: 15,
+                            fontWeight: FontWeight.w800,
+                            color: course.isFree
+                                ? SeniorTheme.availableFg
+                                : SeniorTheme.primaryDark,
+                          ),
+                        ),
+                        backgroundColor: course.isFree
+                            ? SeniorTheme.availableBg
+                            : SeniorTheme.primarySoft,
+                      ),
                     ],
                   ),
                   const SizedBox(height: 10),
@@ -381,7 +437,7 @@ class _VendorDashboardScreenState extends State<VendorDashboardScreen> {
                         ),
                       ),
                       Text(
-                        '時間：${DateFormatters.courseSchedule(course.startTime, course.endTime)}',
+                        '時間：${course.isRecurring ? "${DateFormatters.primaryCourseSchedule(course)}（${DateFormatters.recurringRangeLine(course) ?? ""}）" : DateFormatters.courseSchedule(course.startTime, course.endTime)}',
                         style: const TextStyle(
                           fontSize: 16,
                           color: SeniorTheme.inkSecondary,
@@ -430,9 +486,7 @@ class _VendorDashboardScreenState extends State<VendorDashboardScreen> {
                     runSpacing: 10,
                     crossAxisAlignment: WrapCrossAlignment.center,
                     children: [
-                      if (course.isPendingReview ||
-                          course.isDraft ||
-                          course.isNeedsRevision)
+                      if (course.isPendingReview || course.isDraft)
                         ElevatedButton.icon(
                           style: ElevatedButton.styleFrom(
                             minimumSize: const Size(120, 46),
@@ -448,6 +502,24 @@ class _VendorDashboardScreenState extends State<VendorDashboardScreen> {
                           onPressed: () => _openVerify(course),
                           icon: const Icon(Icons.fact_check_outlined, size: 22),
                           label: const Text('進行審核'),
+                        ),
+                      if (course.isNeedsRevision)
+                        ElevatedButton.icon(
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: SeniorTheme.warningFg,
+                            minimumSize: const Size(140, 46),
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 16,
+                              vertical: 10,
+                            ),
+                            textStyle: const TextStyle(
+                              fontSize: 16,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                          onPressed: () => _openCreateOrEdit(existing: course),
+                          icon: const Icon(Icons.edit_note_rounded, size: 22),
+                          label: const Text('修改並重新送審'),
                         ),
                       if (course.isPublished ||
                           course.isCancelled ||
@@ -468,9 +540,26 @@ class _VendorDashboardScreenState extends State<VendorDashboardScreen> {
                           icon: const Icon(Icons.people_alt_outlined, size: 20),
                           label: const Text('查看名單'),
                         ),
+                      if (!course.isNeedsRevision)
+                        OutlinedButton.icon(
+                          style: OutlinedButton.styleFrom(
+                            minimumSize: const Size(88, 44),
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 14,
+                              vertical: 10,
+                            ),
+                            textStyle: const TextStyle(
+                              fontSize: 16,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                          onPressed: () => _openCreateOrEdit(existing: course),
+                          icon: const Icon(Icons.edit_outlined, size: 20),
+                          label: const Text('編輯'),
+                        ),
                       OutlinedButton.icon(
                         style: OutlinedButton.styleFrom(
-                          minimumSize: const Size(88, 44),
+                          minimumSize: const Size(100, 44),
                           padding: const EdgeInsets.symmetric(
                             horizontal: 14,
                             vertical: 10,
@@ -480,9 +569,9 @@ class _VendorDashboardScreenState extends State<VendorDashboardScreen> {
                             fontWeight: FontWeight.w700,
                           ),
                         ),
-                        onPressed: () => _openCreateOrEdit(existing: course),
-                        icon: const Icon(Icons.edit_outlined, size: 20),
-                        label: const Text('編輯'),
+                        onPressed: () => _openHistory(course),
+                        icon: const Icon(Icons.history_rounded, size: 20),
+                        label: const Text('歷程紀錄'),
                       ),
                       if (course.isPublished)
                         TextButton.icon(

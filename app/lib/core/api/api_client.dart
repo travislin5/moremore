@@ -279,4 +279,17 @@ class ApiClient {
       return RosterEntry.fromJson(data);
     });
   }
+
+  Future<List<CourseHistoryEvent>> fetchCourseHistory(String courseId) {
+    return _safeCall(() async {
+      final res = await _http.get(
+        _uri('/courses/$courseId/history'),
+        headers: _headers(),
+      );
+      final list = _decode(res) as List<dynamic>;
+      return list
+          .map((e) => CourseHistoryEvent.fromJson(e as Map<String, dynamic>))
+          .toList();
+    });
+  }
 }

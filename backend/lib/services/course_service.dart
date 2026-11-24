@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:senior_course_backend/db/database.dart';
@@ -22,7 +23,9 @@ class CourseService {
 
     if (!includeAll) {
       whereClauses.add("c.status = 'published'");
-      whereClauses.add('c.end_time > UTC_TIMESTAMP()');
+      whereClauses.add(
+        "COALESCE(TIMESTAMP(c.series_end_date, '23:59:59'), c.end_time) > UTC_TIMESTAMP()",
+      );
     }
     if (category != null && category.trim().isNotEmpty && category != '全部') {
       whereClauses.add('c.category = :category');
@@ -80,7 +83,21 @@ class CourseService {
     if (result.rows.isEmpty) {
       throw const ApiException(HttpStatus.notFound, '找不到此課程。');
     }
-    return Course.fromRow(result.rows.first.assoc());
+
+    final sessionsRes = await _db.execute(
+      '''
+      SELECT id, session_number, start_time, end_time, status
+      FROM course_sessions
+      WHERE course_id = :courseId
+      ORDER BY session_number ASC
+      ''',
+      {'courseId': courseId},
+    );
+    final sessions = sessionsRes.rows
+        .map((r) => CourseSession.fromRow(r.assoc()))
+        .toList();
+
+    return Course.fromRow(result.rows.first.assoc(), sessions: sessions);
   }
 
   Future<Course> createCourse(
@@ -91,28 +108,66 @@ class CourseService {
     final id = _uuid.v4();
 
     // Newly uploaded courses start in pending_review (or draft) until verified.
-    final rawStatus = validated['status'] as String;
+    final rawStatus = validated.fields['status'] as String;
     final initialStatus = rawStatus == 'draft' ? 'draft' : 'pending_review';
 
-    await _db.execute(
-      '''
-      INSERT INTO courses (
-        id, title, description, category, instructor_name, cover_image_url,
-        location_or_link, is_online, start_time, end_time, capacity, status,
-        created_by
-      ) VALUES (
-        :id, :title, :description, :category, :instructorName, :coverImageUrl,
-        :locationOrLink, :isOnline, :startTime, :endTime, :capacity, :status,
-        :createdBy
-      )
-      ''',
-      {
-        'id': id,
-        ...validated,
-        'status': initialStatus,
-        'createdBy': createdBy,
-      },
-    );
+    await _db.transactional((conn) async {
+      await conn.execute(
+        '''
+        INSERT INTO courses (
+          id, title, description, category, instructor_name, cover_image_url,
+          location_or_link, is_online, start_time, end_time,
+          schedule_type, recurrence_days, series_end_date, total_sessions,
+          capacity, price_twd, status, created_by
+        ) VALUES (
+          :id, :title, :description, :category, :instructorName, :coverImageUrl,
+          :locationOrLink, :isOnline, :startTime, :endTime,
+          :scheduleType, :recurrenceDays, :seriesEndDate, :totalSessions,
+          :capacity, :priceTwd, :status, :createdBy
+        )
+        ''',
+        {
+          'id': id,
+          ...validated.fields,
+          'status': initialStatus,
+          'createdBy': createdBy,
+        },
+      );
+
+      for (final s in validated.sessions) {
+        await conn.execute(
+          '''
+          INSERT INTO course_sessions (
+            id, course_id, session_number, start_time, end_time, status
+          ) VALUES (
+            :id, :courseId, :sessionNumber, :startTime, :endTime, 'scheduled'
+          )
+          ''',
+          {
+            'id': _uuid.v4(),
+            'courseId': id,
+            'sessionNumber': s.sessionNumber,
+            'startTime': toMySqlUtcDateTime(s.startTime),
+            'endTime': toMySqlUtcDateTime(s.endTime),
+          },
+        );
+      }
+
+      await conn.execute(
+        '''
+        INSERT INTO course_review_events (
+          id, course_id, decision, revision_number, notes, reviewer_id
+        ) VALUES (
+          :id, :courseId, 'submitted', 1, NULL, :actorUserId
+        )
+        ''',
+        {
+          'id': _uuid.v4(),
+          'courseId': id,
+          'actorUserId': createdBy,
+        },
+      );
+    });
 
     return getCourseById(id);
   }
@@ -180,15 +235,16 @@ class CourseService {
       await conn.execute(
         '''
         INSERT INTO course_review_events (
-          id, course_id, decision, notes, reviewer_id
+          id, course_id, decision, revision_number, notes, reviewer_id
         ) VALUES (
-          :id, :courseId, :decision, :notes, :reviewerId
+          :id, :courseId, :decision, :revisionNumber, :notes, :reviewerId
         )
         ''',
         {
           'id': _uuid.v4(),
           'courseId': courseId,
           'decision': decision,
+          'revisionNumber': existing.revisionNumber,
           'notes': trimmedNotes.isEmpty ? null : trimmedNotes,
           'reviewerId': reviewerId,
         },
@@ -212,11 +268,15 @@ class CourseService {
     );
   }
 
-  Future<Course> updateCourse(String courseId, Map<String, dynamic> body) async {
+  Future<Course> updateCourse(
+    String courseId,
+    Map<String, dynamic> body, {
+    required String actorUserId,
+  }) async {
     final existing = await getCourseById(courseId);
     final validated = _validateCoursePayload(body, existing: existing);
 
-    final newCapacity = validated['capacity'] as int;
+    final newCapacity = validated.fields['capacity'] as int;
     if (newCapacity < existing.enrolledCount) {
       throw ApiException(
         HttpStatus.conflict,
@@ -224,39 +284,178 @@ class CourseService {
       );
     }
 
-    await _db.execute(
-      '''
-      UPDATE courses
-      SET title = :title,
-          description = :description,
-          category = :category,
-          instructor_name = :instructorName,
-          cover_image_url = :coverImageUrl,
-          location_or_link = :locationOrLink,
-          is_online = :isOnline,
-          start_time = :startTime,
-          end_time = :endTime,
-          capacity = :capacity,
-          status = :status
-      WHERE id = :id
-      ''',
-      {
-        'id': courseId,
-        ...validated,
-      },
-    );
+    final nextStatus = validated.fields['status'] as String;
+    final isResubmit =
+        existing.status == 'needs_revision' && nextStatus == 'pending_review';
+    final nextRevision =
+        isResubmit ? existing.revisionNumber + 1 : existing.revisionNumber;
+    final changes = _computeCourseDiff(existing, validated.fields);
+
+    await _db.transactional((conn) async {
+      await conn.execute(
+        '''
+        UPDATE courses
+        SET title = :title,
+            description = :description,
+            category = :category,
+            instructor_name = :instructorName,
+            cover_image_url = :coverImageUrl,
+            location_or_link = :locationOrLink,
+            is_online = :isOnline,
+            start_time = :startTime,
+            end_time = :endTime,
+            schedule_type = :scheduleType,
+            recurrence_days = :recurrenceDays,
+            series_end_date = :seriesEndDate,
+            total_sessions = :totalSessions,
+            capacity = :capacity,
+            price_twd = :priceTwd,
+            status = :status,
+            revision_number = :revisionNumber
+        WHERE id = :id
+        ''',
+        {
+          'id': courseId,
+          ...validated.fields,
+          'revisionNumber': nextRevision,
+        },
+      );
+
+      await conn.execute(
+        'DELETE FROM course_sessions WHERE course_id = :courseId',
+        {'courseId': courseId},
+      );
+
+      for (final s in validated.sessions) {
+        await conn.execute(
+          '''
+          INSERT INTO course_sessions (
+            id, course_id, session_number, start_time, end_time, status
+          ) VALUES (
+            :id, :courseId, :sessionNumber, :startTime, :endTime, 'scheduled'
+          )
+          ''',
+          {
+            'id': _uuid.v4(),
+            'courseId': courseId,
+            'sessionNumber': s.sessionNumber,
+            'startTime': toMySqlUtcDateTime(s.startTime),
+            'endTime': toMySqlUtcDateTime(s.endTime),
+          },
+        );
+      }
+
+      await conn.execute(
+        '''
+        INSERT INTO course_review_events (
+          id, course_id, decision, revision_number, notes, changes_json, reviewer_id
+        ) VALUES (
+          :id, :courseId, :decision, :revisionNumber, NULL, :changesJson, :actorUserId
+        )
+        ''',
+        {
+          'id': _uuid.v4(),
+          'courseId': courseId,
+          'decision': isResubmit ? 'resubmitted' : 'edited',
+          'revisionNumber': nextRevision,
+          'changesJson': changes.isEmpty ? null : jsonEncode(changes),
+          'actorUserId': actorUserId,
+        },
+      );
+    });
 
     return getCourseById(courseId);
   }
 
   /// Soft-cancels a course so enrolled seniors still see it marked cancelled.
-  Future<Course> cancelCourse(String courseId) async {
-    await getCourseById(courseId);
-    await _db.execute(
-      "UPDATE courses SET status = 'cancelled' WHERE id = :id",
-      {'id': courseId},
-    );
+  Future<Course> cancelCourse(
+    String courseId, {
+    required String actorUserId,
+  }) async {
+    final existing = await getCourseById(courseId);
+    await _db.transactional((conn) async {
+      await conn.execute(
+        "UPDATE courses SET status = 'cancelled' WHERE id = :id",
+        {'id': courseId},
+      );
+      await conn.execute(
+        '''
+        INSERT INTO course_review_events (
+          id, course_id, decision, revision_number, notes, reviewer_id
+        ) VALUES (
+          :id, :courseId, 'cancelled', :revisionNumber, NULL, :actorUserId
+        )
+        ''',
+        {
+          'id': _uuid.v4(),
+          'courseId': courseId,
+          'revisionNumber': existing.revisionNumber,
+          'actorUserId': actorUserId,
+        },
+      );
+    });
     return getCourseById(courseId);
+  }
+
+  /// Returns full chronological lifecycle & revision history for a course.
+  Future<List<CourseHistoryEvent>> getCourseHistory(String courseId) async {
+    await getCourseById(courseId);
+    final res = await _db.execute(
+      '''
+      SELECT
+        r.id,
+        r.decision,
+        r.revision_number,
+        r.notes,
+        r.changes_json,
+        r.created_at,
+        u.display_name AS actor_name,
+        u.email AS actor_email
+      FROM course_review_events r
+      LEFT JOIN users u ON u.id = r.reviewer_id
+      WHERE r.course_id = :courseId
+      ORDER BY r.created_at DESC
+      LIMIT 100
+      ''',
+      {'courseId': courseId},
+    );
+    return res.rows
+        .map((r) => CourseHistoryEvent.fromRow(r.assoc()))
+        .toList();
+  }
+
+  Map<String, dynamic> _computeCourseDiff(
+    Course existing,
+    Map<String, dynamic> next,
+  ) {
+    final diff = <String, dynamic>{};
+
+    void check(String key, Object? before, Object? after) {
+      if (before != after) {
+        diff[key] = {'from': before, 'to': after};
+      }
+    }
+
+    check('title', existing.title, next['title']);
+    check('category', existing.category, next['category']);
+    check('instructorName', existing.instructorName, next['instructorName']);
+    check('locationOrLink', existing.locationOrLink, next['locationOrLink']);
+    check('isOnline', existing.isOnline, (next['isOnline'] as int) == 1);
+    check('capacity', existing.capacity, next['capacity']);
+    check('priceTwd', existing.priceTwd, next['priceTwd']);
+    check('scheduleType', existing.scheduleType, next['scheduleType']);
+    check(
+      'recurrenceDays',
+      existing.recurrenceDays.join(','),
+      next['recurrenceDays'] ?? '',
+    );
+    check('seriesEndDate', existing.seriesEndDate, next['seriesEndDate']);
+    check('totalSessions', existing.totalSessions, next['totalSessions']);
+    check('status', existing.status, next['status']);
+    if (existing.description != next['description']) {
+      diff['description'] = {'from': '(已修改前內容)', 'to': '(已更新課程介紹)'};
+    }
+    return diff;
   }
 
   /// Transactionally enrolls a user in a course using `SELECT ... FOR UPDATE`.
@@ -268,7 +467,7 @@ class CourseService {
     await _db.transactional((conn) async {
       final courseRes = await conn.execute(
         '''
-        SELECT id, capacity, enrolled_count, status, end_time
+        SELECT id, capacity, enrolled_count, status, end_time, series_end_date
         FROM courses
         WHERE id = :courseId
         FOR UPDATE
@@ -284,12 +483,15 @@ class CourseService {
       final status = courseRow['status'] ?? 'cancelled';
       final capacity = int.parse(courseRow['capacity'] ?? '0');
       final enrolledCount = int.parse(courseRow['enrolled_count'] ?? '0');
-      final endTime = parseUtcDateTime(courseRow['end_time']!);
+      final effectiveEnd = _effectiveCourseEndUtc(
+        courseRow['end_time']!,
+        courseRow['series_end_date'],
+      );
 
       if (status != 'published') {
         throw const ApiException(HttpStatus.conflict, '此課程目前未開放報名。');
       }
-      if (!endTime.isAfter(DateTime.now().toUtc())) {
+      if (!effectiveEnd.isAfter(DateTime.now().toUtc())) {
         throw const ApiException(HttpStatus.conflict, '此課程已結束，無法報名。');
       }
 
@@ -387,7 +589,7 @@ class CourseService {
     await _db.transactional((conn) async {
       final courseRes = await conn.execute(
         '''
-        SELECT id, enrolled_count, end_time
+        SELECT id, enrolled_count, end_time, series_end_date
         FROM courses
         WHERE id = :courseId
         FOR UPDATE
@@ -399,7 +601,11 @@ class CourseService {
         throw const ApiException(HttpStatus.notFound, '找不到此課程。');
       }
 
-      final endTime = parseUtcDateTime(courseRes.rows.first.assoc()['end_time']!);
+      final courseRow = courseRes.rows.first.assoc();
+      final effectiveEnd = _effectiveCourseEndUtc(
+        courseRow['end_time']!,
+        courseRow['series_end_date'],
+      );
 
       final existingEnroll = await conn.execute(
         '''
@@ -420,7 +626,7 @@ class CourseService {
       if (enrollRow['attendance_status'] == 'attended') {
         throw const ApiException(HttpStatus.conflict, '您已完成這堂課程，無法取消報名。');
       }
-      if (!endTime.isAfter(DateTime.now().toUtc())) {
+      if (!effectiveEnd.isAfter(DateTime.now().toUtc())) {
         throw const ApiException(HttpStatus.conflict, '此課程已結束，無法取消報名。');
       }
 
@@ -704,7 +910,16 @@ class CourseService {
     );
   }
 
-  Map<String, dynamic> _validateCoursePayload(
+  DateTime _effectiveCourseEndUtc(String endTimeRaw, String? seriesEndDateRaw) {
+    if (seriesEndDateRaw != null && seriesEndDateRaw.trim().isNotEmpty) {
+      final dateOnly = seriesEndDateRaw.trim().split(' ').first.split('T').first;
+      final parsed = DateTime.tryParse('${dateOnly}T23:59:59Z');
+      if (parsed != null) return parsed.toUtc();
+    }
+    return parseUtcDateTime(endTimeRaw);
+  }
+
+  _ValidatedCourse _validateCoursePayload(
     Map<String, dynamic> body, {
     Course? existing,
     bool isCreate = false,
@@ -725,14 +940,38 @@ class CourseService {
         '';
     final isOnline =
         body['isOnline'] is bool ? body['isOnline'] as bool : (existing?.isOnline ?? false);
-    final status = (body['status'] as String?)?.trim() ??
-        existing?.status ??
-        (isCreate ? 'pending_review' : 'published');
+    final rawStatus = (body['status'] as String?)?.trim();
+    final status = rawStatus ??
+        (existing != null && existing.status == 'needs_revision'
+            ? 'pending_review'
+            : (existing?.status ?? (isCreate ? 'pending_review' : 'published')));
+
+    final scheduleType = (body['scheduleType'] as String?)?.trim() ??
+        existing?.scheduleType ??
+        'single';
+    if (scheduleType != 'single' && scheduleType != 'recurring') {
+      throw const ApiException(
+        HttpStatus.badRequest,
+        'scheduleType 必須為 "single" 或 "recurring"。',
+      );
+    }
 
     final rawCapacity = body['capacity'];
     final capacity = rawCapacity is int
         ? rawCapacity
         : (rawCapacity is String ? int.tryParse(rawCapacity) : existing?.capacity);
+
+    final rawPrice = body['priceTwd'];
+    final priceTwd = rawPrice is int
+        ? rawPrice
+        : (rawPrice is String
+            ? int.tryParse(rawPrice)
+            : (existing?.priceTwd ?? 0));
+
+    final rawTz = body['timezoneOffsetMinutes'];
+    final tzOffsetMinutes = rawTz is int
+        ? rawTz
+        : (rawTz is String ? (int.tryParse(rawTz) ?? 480) : 480);
 
     DateTime? startTime;
     if (body['startTime'] is String) {
@@ -769,6 +1008,9 @@ class CourseService {
     if (capacity == null || capacity <= 0) {
       throw const ApiException(HttpStatus.badRequest, '名額上限必須大於 0。');
     }
+    if (priceTwd == null || priceTwd < 0) {
+      throw const ApiException(HttpStatus.badRequest, '課程費用不可為負數。');
+    }
     if (!const [
       'draft',
       'pending_review',
@@ -780,19 +1022,151 @@ class CourseService {
       throw const ApiException(HttpStatus.badRequest, '無效的課程狀態。');
     }
 
-    return {
-      'title': title,
-      'description': description,
-      'category': category.isEmpty ? '生活保健' : category,
-      'instructorName': instructorName,
-      'coverImageUrl':
-          (coverImageUrl != null && coverImageUrl.isNotEmpty) ? coverImageUrl : null,
-      'locationOrLink': locationOrLink,
-      'isOnline': isOnline ? 1 : 0,
-      'startTime': toMySqlUtcDateTime(startTime),
-      'endTime': toMySqlUtcDateTime(endTime),
-      'capacity': capacity,
-      'status': status,
-    };
+    // Build session list (1 session for single, generated weekly dates for recurring)
+    final sessions = <_PlannedSession>[];
+    String? recurrenceDaysStr;
+    String? seriesEndDateStr;
+
+    if (scheduleType == 'recurring') {
+      final rawDays = body['recurrenceDays'];
+      final daysSet = <int>{};
+      if (rawDays is List) {
+        for (final item in rawDays) {
+          final n = item is int ? item : int.tryParse(item.toString());
+          if (n != null && n >= 1 && n <= 7) daysSet.add(n);
+        }
+      } else if (rawDays is String) {
+        for (final part in rawDays.split(',')) {
+          final n = int.tryParse(part.trim());
+          if (n != null && n >= 1 && n <= 7) daysSet.add(n);
+        }
+      } else if (existing != null) {
+        daysSet.addAll(existing.recurrenceDays);
+      }
+
+      if (daysSet.isEmpty) {
+        throw const ApiException(HttpStatus.badRequest, '期課請至少選擇一個每週上課星期。');
+      }
+      final sortedDays = daysSet.toList()..sort();
+      recurrenceDaysStr = sortedDays.join(',');
+
+      final rawEndDate = (body['seriesEndDate'] as String?)?.trim() ??
+          existing?.seriesEndDate ??
+          '';
+      final endDateMatch = RegExp(r'^\d{4}-\d{2}-\d{2}$').hasMatch(rawEndDate);
+      if (!endDateMatch) {
+        throw const ApiException(
+          HttpStatus.badRequest,
+          '期課請提供有效的結業日期 (YYYY-MM-DD)。',
+        );
+      }
+      seriesEndDateStr = rawEndDate;
+
+      final tzDelta = Duration(minutes: tzOffsetMinutes);
+      final duration = endTime.difference(startTime);
+      final localStart = startTime.add(tzDelta);
+      final endDateParts = rawEndDate.split('-').map(int.parse).toList();
+      final startDay = DateTime.utc(localStart.year, localStart.month, localStart.day);
+      final endDay = DateTime.utc(endDateParts[0], endDateParts[1], endDateParts[2]);
+
+      if (endDay.isBefore(startDay)) {
+        throw const ApiException(HttpStatus.badRequest, '結業日期不可早於開課日期。');
+      }
+
+      var cursor = startDay;
+      var num = 0;
+      while (!cursor.isAfter(endDay)) {
+        if (daysSet.contains(cursor.weekday)) {
+          num++;
+          if (num > 104) {
+            throw const ApiException(
+              HttpStatus.badRequest,
+              '單一期課最多支援 104 堂課（約 2 年），請縮短區間。',
+            );
+          }
+          final localSessionStart = DateTime.utc(
+            cursor.year,
+            cursor.month,
+            cursor.day,
+            localStart.hour,
+            localStart.minute,
+          );
+          final utcSessionStart = localSessionStart.subtract(tzDelta);
+          sessions.add(
+            _PlannedSession(
+              sessionNumber: num,
+              startTime: utcSessionStart,
+              endTime: utcSessionStart.add(duration),
+            ),
+          );
+        }
+        cursor = cursor.add(const Duration(days: 1));
+      }
+
+      if (sessions.isEmpty) {
+        throw const ApiException(
+          HttpStatus.badRequest,
+          '在開課與結業日期區間內，找不到符合所選星期的上課日。',
+        );
+      }
+
+      // Align course start_time/end_time to the first actual session
+      startTime = sessions.first.startTime;
+      endTime = sessions.first.endTime;
+    } else {
+      sessions.add(
+        _PlannedSession(
+          sessionNumber: 1,
+          startTime: startTime,
+          endTime: endTime,
+        ),
+      );
+    }
+
+    return _ValidatedCourse(
+      fields: {
+        'title': title,
+        'description': description,
+        'category': category.isEmpty ? '生活保健' : category,
+        'instructorName': instructorName,
+        'coverImageUrl': (coverImageUrl != null && coverImageUrl.isNotEmpty)
+            ? coverImageUrl
+            : null,
+        'locationOrLink': locationOrLink,
+        'isOnline': isOnline ? 1 : 0,
+        'startTime': toMySqlUtcDateTime(startTime),
+        'endTime': toMySqlUtcDateTime(endTime),
+        'scheduleType': scheduleType,
+        'recurrenceDays': recurrenceDaysStr,
+        'seriesEndDate': seriesEndDateStr,
+        'totalSessions': sessions.length,
+        'capacity': capacity,
+        'priceTwd': priceTwd,
+        'status': status,
+      },
+      sessions: sessions,
+    );
   }
+}
+
+class _PlannedSession {
+  const _PlannedSession({
+    required this.sessionNumber,
+    required this.startTime,
+    required this.endTime,
+  });
+
+  final int sessionNumber;
+  final DateTime startTime;
+  final DateTime endTime;
+}
+
+class _ValidatedCourse {
+  const _ValidatedCourse({
+    required this.fields,
+    required this.sessions,
+  });
+
+  final Map<String, dynamic> fields;
+  final List<_PlannedSession> sessions;
 }
