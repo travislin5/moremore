@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:senior_course_app/core/auth/auth_controller.dart';
 import 'package:senior_course_app/core/theme/senior_theme.dart';
+import 'package:senior_course_app/features/auth/privacy_consent_widgets.dart';
 
 /// Dedicated senior-friendly Create Account page when a phone number is not
 /// yet registered. Requires Last Name, First Name, Email, and SMS OTP verified
@@ -32,6 +33,7 @@ class _RegisterPhoneScreenState extends State<RegisterPhoneScreen> {
   bool _loading = false;
   bool _sendingOtp = false;
   bool _otpSent = false;
+  bool _privacyAccepted = false;
   String _verifiedPhoneTarget = '';
   String? _devOtpCode;
   String? _error;
@@ -145,6 +147,10 @@ class _RegisterPhoneScreenState extends State<RegisterPhoneScreen> {
       setState(() => _error = '請輸入 6 位數字簡訊驗證碼。');
       return;
     }
+    if (!_privacyAccepted) {
+      setState(() => _error = '請先詳閱並勾選同意《個人資料蒐集告知暨隱私權聲明》。');
+      return;
+    }
 
     setState(() {
       _loading = true;
@@ -157,6 +163,8 @@ class _RegisterPhoneScreenState extends State<RegisterPhoneScreen> {
         firstName: firstName,
         lastName: lastName,
         email: email,
+        privacyAccepted: _privacyAccepted,
+        privacyPolicyVersion: kPrivacyPolicyVersion,
       );
       if (mounted) {
         Navigator.of(context).pop(true);
@@ -436,7 +444,21 @@ class _RegisterPhoneScreenState extends State<RegisterPhoneScreen> {
                           onSubmitted: (_) => _handleCreateAccount(),
                         ),
                       ],
-                      const SizedBox(height: 20),
+                      const SizedBox(height: 18),
+                      PrivacyConsentBox(
+                        accepted: _privacyAccepted,
+                        enabled: !busy,
+                        onChanged: (val) {
+                          setState(() {
+                            _privacyAccepted = val;
+                            if (val &&
+                                (_error?.contains('個人資料蒐集告知') ?? false)) {
+                              _error = null;
+                            }
+                          });
+                        },
+                      ),
+                      const SizedBox(height: 18),
                       SizedBox(
                         height: 56,
                         child: ElevatedButton.icon(

@@ -52,6 +52,45 @@ class AuthService {
   static const int _otpTtlSeconds = 300;
   static const int _otpCooldownSeconds = 30;
   static const int _otpMaxAttempts = 5;
+  static const String currentPrivacyPolicyVersion = '2026-11-v1';
+
+  String _providerLabel(String? method) {
+    return switch (method) {
+      'google' => 'Google 帳號',
+      'line' => 'LINE 帳號',
+      'phone' => '手機號碼',
+      _ => '其他登入方式',
+    };
+  }
+
+  /// Records or refreshes a verified identity in `user_identities`.
+  Future<void> _recordIdentity({
+    required String userId,
+    required String provider,
+    required String providerUserId,
+    String? providerEmail,
+  }) async {
+    await _db.execute(
+      '''
+      INSERT INTO user_identities (
+        id, user_id, provider, provider_user_id, provider_email, last_login_at
+      )
+      VALUES (
+        :id, :userId, :provider, :providerUserId, :providerEmail, UTC_TIMESTAMP()
+      )
+      ON DUPLICATE KEY UPDATE
+        provider_email = COALESCE(VALUES(provider_email), provider_email),
+        last_login_at = UTC_TIMESTAMP()
+      ''',
+      {
+        'id': _uuid.v4(),
+        'userId': userId,
+        'provider': provider,
+        'providerUserId': providerUserId,
+        'providerEmail': providerEmail,
+      },
+    );
+  }
 
   String signToken(User user, {Duration expiresIn = const Duration(days: 7)}) {
     final jwt = JWT({
@@ -112,8 +151,8 @@ class AuthService {
           role == 'vendor_admin' ? '樂齡學堂管理員' : '測試長輩學員';
       await _db.execute(
         '''
-        INSERT INTO users (id, email, display_name, role)
-        VALUES (:id, :email, :displayName, :role)
+        INSERT INTO users (id, email, display_name, role, signup_method)
+        VALUES (:id, :email, :displayName, :role, 'dev')
         ''',
         {
           'id': id,
@@ -260,13 +299,19 @@ class AuthService {
     final normalizedLast =
         (familyName != null && familyName.isNotEmpty) ? familyName : null;
 
+    // Strict Enterprise rule: match strictly by Google identity (no silent email merge).
     final existing = await _db.execute(
       '''
-      SELECT * FROM users
-      WHERE google_id = :googleId OR email = :email
+      SELECT u.*
+      FROM users u
+      LEFT JOIN user_identities ui
+        ON ui.user_id = u.id
+       AND ui.provider = 'google'
+       AND ui.provider_user_id = :googleId
+      WHERE ui.id IS NOT NULL OR u.google_id = :googleId
       LIMIT 1
       ''',
-      {'googleId': googleId, 'email': email},
+      {'googleId': googleId},
     );
 
     User user;
@@ -301,18 +346,43 @@ class AuthService {
           'role': nextRole,
         },
       );
+      await _recordIdentity(
+        userId: userId,
+        provider: 'google',
+        providerUserId: googleId,
+        providerEmail: email,
+      );
       final refreshed = await _db.execute(
         'SELECT * FROM users WHERE id = :id LIMIT 1',
         {'id': userId},
       );
       user = User.fromRow(refreshed.rows.first.assoc());
     } else {
+      // Prevent silent takeover/data mismatch if email belongs to another provider.
+      final emailOwner = await _db.execute(
+        'SELECT id, signup_method FROM users WHERE email = :email LIMIT 1',
+        {'email': email},
+      );
+      if (emailOwner.rows.isNotEmpty) {
+        final method = emailOwner.rows.first.assoc()['signup_method'];
+        throw ApiException(
+          HttpStatus.conflict,
+          '此電子信箱（$email）已透過「${_providerLabel(method)}」註冊過，請改用原本的方式登入。',
+        );
+      }
+
       final userId = _uuid.v4();
       final initialRole = isAllowlistedAdmin ? 'vendor_admin' : 'user';
       await _db.execute(
         '''
-        INSERT INTO users (id, google_id, email, display_name, first_name, last_name, avatar_url, role)
-        VALUES (:id, :googleId, :email, :displayName, :firstName, :lastName, :avatarUrl, :role)
+        INSERT INTO users (
+          id, google_id, email, display_name, first_name, last_name,
+          avatar_url, role, signup_method
+        )
+        VALUES (
+          :id, :googleId, :email, :displayName, :firstName, :lastName,
+          :avatarUrl, :role, 'google'
+        )
         ''',
         {
           'id': userId,
@@ -326,6 +396,12 @@ class AuthService {
           'avatarUrl': picture,
           'role': initialRole,
         },
+      );
+      await _recordIdentity(
+        userId: userId,
+        provider: 'google',
+        providerUserId: googleId,
+        providerEmail: email,
       );
       final inserted = await _db.execute(
         'SELECT * FROM users WHERE id = :id LIMIT 1',
@@ -449,6 +525,8 @@ class AuthService {
     String? lastName,
     String? email,
     String? displayName,
+    bool privacyAccepted = false,
+    String? privacyPolicyVersion,
   }) async {
     final phone = _normalizeTaiwanPhone(rawPhone);
     final cleanedCode = code.trim().replaceAll(RegExp(r'\s+'), '');
@@ -558,17 +636,30 @@ class AuthService {
       }
 
       final emailConflict = await _db.execute(
-        'SELECT id FROM users WHERE email = :email LIMIT 1',
+        'SELECT id, signup_method FROM users WHERE email = :email LIMIT 1',
         {'email': trimmedEmail},
       );
       if (emailConflict.rows.isNotEmpty) {
-        throw const ApiException(
+        final method = emailConflict.rows.first.assoc()['signup_method'];
+        throw ApiException(
           HttpStatus.conflict,
-          '此電子信箱已被註冊，請改用 Google 登入或更換其他電子信箱。',
+          '此電子信箱已透過「${_providerLabel(method)}」註冊過，請改用原本的方式登入或更換其他電子信箱。',
         );
       }
+      if (!privacyAccepted) {
+        throw const ApiException(
+          HttpStatus.badRequest,
+          '請先詳閱並勾選同意《個人資料蒐集告知暨隱私權聲明》。',
+        );
+      }
+
       resolvedEmail = trimmedEmail;
     }
+
+    final resolvedPolicyVersion =
+        (privacyPolicyVersion != null && privacyPolicyVersion.trim().isNotEmpty)
+            ? privacyPolicyVersion.trim()
+            : currentPrivacyPolicyVersion;
 
     // Consume OTP only after all validations pass.
     await _db.execute(
@@ -579,12 +670,24 @@ class AuthService {
     User user;
     if (existing.rows.isNotEmpty) {
       user = User.fromRow(existing.rows.first.assoc());
+      await _recordIdentity(
+        userId: user.id,
+        provider: 'phone',
+        providerUserId: phone,
+        providerEmail: user.email.isNotEmpty ? user.email : null,
+      );
     } else {
       final userId = _uuid.v4();
       await _db.execute(
         '''
-        INSERT INTO users (id, email, display_name, first_name, last_name, phone_number, role)
-        VALUES (:id, :email, :displayName, :firstName, :lastName, :phone, 'user')
+        INSERT INTO users (
+          id, email, display_name, first_name, last_name, phone_number, role,
+          signup_method, privacy_accepted_at, privacy_policy_version
+        )
+        VALUES (
+          :id, :email, :displayName, :firstName, :lastName, :phone, 'user',
+          'phone', UTC_TIMESTAMP(), :policyVersion
+        )
         ''',
         {
           'id': userId,
@@ -593,7 +696,14 @@ class AuthService {
           'firstName': resolvedFirstName,
           'lastName': resolvedLastName,
           'phone': phone,
+          'policyVersion': resolvedPolicyVersion,
         },
+      );
+      await _recordIdentity(
+        userId: userId,
+        provider: 'phone',
+        providerUserId: phone,
+        providerEmail: resolvedEmail,
       );
       final inserted = await _db.execute(
         'SELECT * FROM users WHERE id = :id LIMIT 1',
@@ -609,23 +719,279 @@ class AuthService {
     );
   }
 
-  /// Completes a signed-in Google user's contact profile (name + SMS-verified
-  /// phone number) so organizers can reliably reach them.
+  /// Exchanges a LINE Login OAuth2 authorization code for tokens, verifies
+  /// the ID token / profile, and upserts the user.
+  Future<AuthResult> lineLogin({
+    required String code,
+    required String redirectUri,
+  }) async {
+    final trimmedCode = code.trim();
+    final trimmedRedirect = redirectUri.trim();
+    if (trimmedCode.isEmpty || trimmedRedirect.isEmpty) {
+      throw const ApiException(
+        HttpStatus.badRequest,
+        'LINE 登入授權碼無效，請重新登入。',
+      );
+    }
+
+    if (_env.lineChannelId.isEmpty ||
+        _env.lineChannelSecret.isEmpty ||
+        _env.lineChannelSecret.startsWith('paste_your_')) {
+      throw const ApiException(
+        HttpStatus.internalServerError,
+        '後端尚未設定 LINE_CHANNEL_SECRET，請填入 backend/.env 後重啟後端。',
+      );
+    }
+
+    // 1. Exchange authorization code for access_token & id_token.
+    final tokenRes = await http.post(
+      Uri.https('api.line.me', '/oauth2/v2.1/token'),
+      headers: {'Content-Type': 'application/x-www-form-urlencoded'},
+      body: {
+        'grant_type': 'authorization_code',
+        'code': trimmedCode,
+        'redirect_uri': trimmedRedirect,
+        'client_id': _env.lineChannelId,
+        'client_secret': _env.lineChannelSecret,
+      },
+    );
+    if (tokenRes.statusCode != HttpStatus.ok) {
+      throw const ApiException(
+        HttpStatus.unauthorized,
+        'LINE 登入驗證失敗，請確認 Callback URL 與 Channel Secret 設定是否正確。',
+      );
+    }
+
+    final tokenPayload = jsonDecode(tokenRes.body) as Map<String, dynamic>;
+    final accessToken = tokenPayload['access_token'] as String?;
+    final idToken = tokenPayload['id_token'] as String?;
+
+    String? lineId;
+    String? name;
+    String? picture;
+    String? email;
+
+    // 2. Verify id_token with LINE's official verify endpoint (extracts sub, name, picture, email).
+    if (idToken != null && idToken.isNotEmpty) {
+      final verifyRes = await http.post(
+        Uri.https('api.line.me', '/oauth2/v2.1/verify'),
+        headers: {'Content-Type': 'application/x-www-form-urlencoded'},
+        body: {
+          'id_token': idToken,
+          'client_id': _env.lineChannelId,
+        },
+      );
+      if (verifyRes.statusCode != HttpStatus.ok) {
+        throw const ApiException(
+          HttpStatus.unauthorized,
+          'LINE 身分憑證驗證失敗，請重新登入。',
+        );
+      }
+      final verified = jsonDecode(verifyRes.body) as Map<String, dynamic>;
+      lineId = verified['sub'] as String?;
+      name = (verified['name'] as String?)?.trim();
+      picture = verified['picture'] as String?;
+      final rawEmail = (verified['email'] as String?)?.trim().toLowerCase();
+      if (rawEmail != null && rawEmail.isNotEmpty) {
+        email = rawEmail;
+      }
+    }
+
+    // 3. Fallback / enrich profile via LINE Social API if needed.
+    if ((lineId == null || name == null || name.isEmpty) &&
+        accessToken != null &&
+        accessToken.isNotEmpty) {
+      final profileRes = await http.get(
+        Uri.https('api.line.me', '/v2/profile'),
+        headers: {'Authorization': 'Bearer $accessToken'},
+      );
+      if (profileRes.statusCode == HttpStatus.ok) {
+        final profile = jsonDecode(profileRes.body) as Map<String, dynamic>;
+        lineId ??= profile['userId'] as String?;
+        final displayName = (profile['displayName'] as String?)?.trim();
+        if (name == null || name.isEmpty) {
+          name = displayName;
+        }
+        picture ??= profile['pictureUrl'] as String?;
+      }
+    }
+
+    if (lineId == null || lineId.isEmpty) {
+      throw const ApiException(
+        HttpStatus.unauthorized,
+        '無法取得 LINE 帳號識別碼，請再試一次。',
+      );
+    }
+
+    final isAllowlistedAdmin =
+        email != null && _env.adminEmails.contains(email);
+
+    // Strict Enterprise rule: match strictly by LINE identity (no silent email merge).
+    final existing = await _db.execute(
+      '''
+      SELECT u.*
+      FROM users u
+      LEFT JOIN user_identities ui
+        ON ui.user_id = u.id
+       AND ui.provider = 'line'
+       AND ui.provider_user_id = :lineId
+      WHERE ui.id IS NOT NULL OR u.line_id = :lineId
+      LIMIT 1
+      ''',
+      {'lineId': lineId},
+    );
+
+    User user;
+    if (existing.rows.isNotEmpty) {
+      final row = existing.rows.first.assoc();
+      final userId = row['id']!;
+      final currentRole = row['role'] ?? 'user';
+      final nextRole = isAllowlistedAdmin ? 'vendor_admin' : currentRole;
+
+      await _db.execute(
+        '''
+        UPDATE users
+        SET line_id = :lineId,
+            email = COALESCE(email, :email),
+            display_name = CASE
+              WHEN display_name IS NULL OR display_name = '' THEN COALESCE(:displayName, display_name)
+              ELSE display_name
+            END,
+            avatar_url = COALESCE(:avatarUrl, avatar_url),
+            role = :role
+        WHERE id = :id
+        ''',
+        {
+          'id': userId,
+          'lineId': lineId,
+          'email': email,
+          'displayName': (name != null && name.isNotEmpty) ? name : null,
+          'avatarUrl': picture,
+          'role': nextRole,
+        },
+      );
+      await _recordIdentity(
+        userId: userId,
+        provider: 'line',
+        providerUserId: lineId,
+        providerEmail: email,
+      );
+      final refreshed = await _db.execute(
+        'SELECT * FROM users WHERE id = :id LIMIT 1',
+        {'id': userId},
+      );
+      user = User.fromRow(refreshed.rows.first.assoc());
+    } else {
+      // Prevent silent takeover/data mismatch if email belongs to another provider.
+      if (email != null) {
+        final emailOwner = await _db.execute(
+          'SELECT id, signup_method FROM users WHERE email = :email LIMIT 1',
+          {'email': email},
+        );
+        if (emailOwner.rows.isNotEmpty) {
+          final method = emailOwner.rows.first.assoc()['signup_method'];
+          throw ApiException(
+            HttpStatus.conflict,
+            '此電子信箱（$email）已透過「${_providerLabel(method)}」註冊過，請改用原本的方式登入。',
+          );
+        }
+      }
+
+      final userId = _uuid.v4();
+      final initialRole = isAllowlistedAdmin ? 'vendor_admin' : 'user';
+      await _db.execute(
+        '''
+        INSERT INTO users (id, line_id, email, display_name, avatar_url, role, signup_method)
+        VALUES (:id, :lineId, :email, :displayName, :avatarUrl, :role, 'line')
+        ''',
+        {
+          'id': userId,
+          'lineId': lineId,
+          'email': email,
+          'displayName':
+              (name != null && name.isNotEmpty) ? name : 'LINE 學員',
+          'avatarUrl': picture,
+          'role': initialRole,
+        },
+      );
+      await _recordIdentity(
+        userId: userId,
+        provider: 'line',
+        providerUserId: lineId,
+        providerEmail: email,
+      );
+      final inserted = await _db.execute(
+        'SELECT * FROM users WHERE id = :id LIMIT 1',
+        {'id': userId},
+      );
+      user = User.fromRow(inserted.rows.first.assoc());
+    }
+
+    return AuthResult(
+      token: signToken(user, expiresIn: const Duration(days: 30)),
+      user: user,
+    );
+  }
+
+  /// Completes a signed-in Google/LINE user's contact profile (name + email if
+  /// missing + SMS-verified phone number + PDPA consent) so organizers can
+  /// reliably reach them.
   Future<User> completeProfile({
     required String userId,
     required String rawPhone,
     required String code,
     String? firstName,
     String? lastName,
+    String? email,
     String? displayName,
+    bool privacyAccepted = false,
+    String? privacyPolicyVersion,
   }) async {
-    final phone = _normalizeTaiwanPhone(rawPhone);
-    final cleanedCode = code.trim().replaceAll(RegExp(r'\s+'), '');
-    if (!RegExp(r'^\d{6}$').hasMatch(cleanedCode)) {
+    if (!privacyAccepted) {
       throw const ApiException(
         HttpStatus.badRequest,
-        '請輸入 6 位數字簡訊驗證碼。',
+        '請先詳閱並勾選同意《個人資料蒐集告知暨隱私權聲明》。',
       );
+    }
+
+    final resolvedPolicyVersion =
+        (privacyPolicyVersion != null && privacyPolicyVersion.trim().isNotEmpty)
+            ? privacyPolicyVersion.trim()
+            : currentPrivacyPolicyVersion;
+
+    final currentUserRes = await _db.execute(
+      'SELECT * FROM users WHERE id = :id LIMIT 1',
+      {'id': userId},
+    );
+    if (currentUserRes.rows.isEmpty) {
+      throw const ApiException(HttpStatus.notFound, '找不到使用者帳號。');
+    }
+    final currentRow = currentUserRes.rows.first.assoc();
+    final existingEmail = (currentRow['email'] ?? '').trim().toLowerCase();
+    final existingPhone = (currentRow['phone_number'] ?? '').trim();
+
+    String? emailToSave;
+    if (existingEmail.isEmpty) {
+      final trimmedEmail = email?.trim().toLowerCase() ?? '';
+      if (trimmedEmail.isEmpty ||
+          !RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$').hasMatch(trimmedEmail)) {
+        throw const ApiException(
+          HttpStatus.badRequest,
+          '請填寫正確的電子信箱格式。',
+        );
+      }
+      final emailConflict = await _db.execute(
+        'SELECT id, signup_method FROM users WHERE email = :email AND id <> :userId LIMIT 1',
+        {'email': trimmedEmail, 'userId': userId},
+      );
+      if (emailConflict.rows.isNotEmpty) {
+        final method = emailConflict.rows.first.assoc()['signup_method'];
+        throw ApiException(
+          HttpStatus.conflict,
+          '此電子信箱已透過「${_providerLabel(method)}」註冊過，請更換電子信箱或改用原本的方式登入。',
+        );
+      }
+      emailToSave = trimmedEmail;
     }
 
     final fName = firstName?.trim() ?? '';
@@ -648,82 +1014,101 @@ class AuthService {
       );
     }
 
-    final otpResult = await _db.execute(
-      '''
-      SELECT id,
-             attempts,
-             (expires_at < UTC_TIMESTAMP()) AS is_expired,
-             (code_hash = SHA2(CONCAT(:pepper, ':', :code), 256)) AS is_match
-      FROM phone_otp_codes
-      WHERE phone_number = :phone AND consumed_at IS NULL
-      ORDER BY created_at DESC
-      LIMIT 1
-      ''',
-      {
-        'phone': phone,
-        'pepper': _env.jwtSecret,
-        'code': cleanedCode,
-      },
-    );
+    String phoneToSave = existingPhone;
+    var linkedNewPhone = false;
 
-    if (otpResult.rows.isEmpty) {
-      throw const ApiException(
-        HttpStatus.unauthorized,
-        '請先點擊「發送簡訊驗證碼」。',
+    // Only require SMS OTP when the user does not already have a verified phone.
+    if (existingPhone.isEmpty) {
+      final phone = _normalizeTaiwanPhone(rawPhone);
+      final cleanedCode = code.trim().replaceAll(RegExp(r'\s+'), '');
+      if (!RegExp(r'^\d{6}$').hasMatch(cleanedCode)) {
+        throw const ApiException(
+          HttpStatus.badRequest,
+          '請輸入 6 位數字簡訊驗證碼。',
+        );
+      }
+
+      final otpResult = await _db.execute(
+        '''
+        SELECT id,
+               attempts,
+               (expires_at < UTC_TIMESTAMP()) AS is_expired,
+               (code_hash = SHA2(CONCAT(:pepper, ':', :code), 256)) AS is_match
+        FROM phone_otp_codes
+        WHERE phone_number = :phone AND consumed_at IS NULL
+        ORDER BY created_at DESC
+        LIMIT 1
+        ''',
+        {
+          'phone': phone,
+          'pepper': _env.jwtSecret,
+          'code': cleanedCode,
+        },
       );
-    }
 
-    final row = otpResult.rows.first.assoc();
-    final otpId = row['id']!;
-    final attempts = int.tryParse(row['attempts'] ?? '0') ?? 0;
-    final isExpired = row['is_expired'] == '1';
-    final isMatch = row['is_match'] == '1';
+      if (otpResult.rows.isEmpty) {
+        throw const ApiException(
+          HttpStatus.unauthorized,
+          '請先點擊「發送簡訊驗證碼」。',
+        );
+      }
 
-    if (isExpired) {
-      throw const ApiException(
-        HttpStatus.unauthorized,
-        '驗證碼已過期，請重新發送驗證碼。',
+      final row = otpResult.rows.first.assoc();
+      final otpId = row['id']!;
+      final attempts = int.tryParse(row['attempts'] ?? '0') ?? 0;
+      final isExpired = row['is_expired'] == '1';
+      final isMatch = row['is_match'] == '1';
+
+      if (isExpired) {
+        throw const ApiException(
+          HttpStatus.unauthorized,
+          '驗證碼已過期，請重新發送驗證碼。',
+        );
+      }
+
+      if (attempts >= _otpMaxAttempts) {
+        throw const ApiException(
+          HttpStatus.unauthorized,
+          '驗證碼錯誤次數過多，請重新發送驗證碼。',
+        );
+      }
+
+      if (!isMatch) {
+        final nextAttempts = attempts + 1;
+        await _db.execute(
+          'UPDATE phone_otp_codes SET attempts = :attempts WHERE id = :id',
+          {'attempts': nextAttempts, 'id': otpId},
+        );
+        final remaining = _otpMaxAttempts - nextAttempts;
+        throw ApiException(
+          HttpStatus.unauthorized,
+          remaining > 0
+              ? '驗證碼不正確，請再試一次（剩餘 $remaining 次機會）。'
+              : '驗證碼錯誤次數過多，請重新發送驗證碼。',
+        );
+      }
+
+      // Ensure phone is not already claimed by a different account.
+      final conflict = await _db.execute(
+        'SELECT id, signup_method FROM users WHERE phone_number = :phone AND id <> :userId LIMIT 1',
+        {'phone': phone, 'userId': userId},
       );
-    }
+      if (conflict.rows.isNotEmpty) {
+        final method = conflict.rows.first.assoc()['signup_method'];
+        throw ApiException(
+          HttpStatus.conflict,
+          '此手機號碼已透過「${_providerLabel(method)}」綁定其他帳號，請確認號碼或改用原本的方式登入。',
+        );
+      }
 
-    if (attempts >= _otpMaxAttempts) {
-      throw const ApiException(
-        HttpStatus.unauthorized,
-        '驗證碼錯誤次數過多，請重新發送驗證碼。',
-      );
-    }
-
-    if (!isMatch) {
-      final nextAttempts = attempts + 1;
       await _db.execute(
-        'UPDATE phone_otp_codes SET attempts = :attempts WHERE id = :id',
-        {'attempts': nextAttempts, 'id': otpId},
+        'UPDATE phone_otp_codes SET consumed_at = UTC_TIMESTAMP() WHERE id = :id',
+        {'id': otpId},
       );
-      final remaining = _otpMaxAttempts - nextAttempts;
-      throw ApiException(
-        HttpStatus.unauthorized,
-        remaining > 0
-            ? '驗證碼不正確，請再試一次（剩餘 $remaining 次機會）。'
-            : '驗證碼錯誤次數過多，請重新發送驗證碼。',
-      );
-    }
 
-    // Ensure phone is not already claimed by a different account.
-    final conflict = await _db.execute(
-      'SELECT id FROM users WHERE phone_number = :phone AND id <> :userId LIMIT 1',
-      {'phone': phone, 'userId': userId},
-    );
-    if (conflict.rows.isNotEmpty) {
-      throw const ApiException(
-        HttpStatus.conflict,
-        '此手機號碼已被其他帳號綁定，請確認號碼或改用手機號碼登入。',
-      );
+      phoneToSave = phone;
+      linkedNewPhone = true;
     }
-
-    await _db.execute(
-      'UPDATE phone_otp_codes SET consumed_at = UTC_TIMESTAMP() WHERE id = :id',
-      {'id': otpId},
-    );
 
     await _db.execute(
       '''
@@ -731,7 +1116,10 @@ class AuthService {
       SET display_name = :displayName,
           first_name = COALESCE(:firstName, first_name),
           last_name = COALESCE(:lastName, last_name),
-          phone_number = :phone
+          email = COALESCE(email, :email),
+          phone_number = :phone,
+          privacy_accepted_at = UTC_TIMESTAMP(),
+          privacy_policy_version = :policyVersion
       WHERE id = :userId
       ''',
       {
@@ -739,9 +1127,20 @@ class AuthService {
         'displayName': resolvedDisplayName,
         'firstName': resolvedFirstName,
         'lastName': resolvedLastName,
-        'phone': phone,
+        'email': emailToSave,
+        'phone': phoneToSave,
+        'policyVersion': resolvedPolicyVersion,
       },
     );
+
+    if (linkedNewPhone) {
+      await _recordIdentity(
+        userId: userId,
+        provider: 'phone',
+        providerUserId: phoneToSave,
+        providerEmail: emailToSave ?? (existingEmail.isNotEmpty ? existingEmail : null),
+      );
+    }
 
     final refreshed = await _db.execute(
       'SELECT * FROM users WHERE id = :id LIMIT 1',

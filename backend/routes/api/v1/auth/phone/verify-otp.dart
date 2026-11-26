@@ -17,6 +17,8 @@ Future<Response> onRequest(RequestContext context) {
     final lastName = body['lastName'] as String?;
     final email = body['email'] as String?;
     final displayName = body['displayName'] as String?;
+    final privacyAccepted = body['privacyAccepted'] == true;
+    final privacyPolicyVersion = body['privacyPolicyVersion'] as String?;
 
     final result = await context.read<AuthService>().verifyPhoneOtp(
           rawPhone: phoneNumber,
@@ -25,6 +27,8 @@ Future<Response> onRequest(RequestContext context) {
           lastName: lastName,
           email: email,
           displayName: displayName,
+          privacyAccepted: privacyAccepted,
+          privacyPolicyVersion: privacyPolicyVersion,
         );
     return jsonOk(result.toJson());
   });

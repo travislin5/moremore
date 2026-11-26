@@ -153,6 +153,27 @@ class ApiClient {
     });
   }
 
+  Future<AuthResponse> lineLogin({
+    required String code,
+    required String redirectUri,
+  }) {
+    return _safeCall(() async {
+      final res = await _http.post(
+        _uri('/auth/line'),
+        headers: _headers(),
+        body: jsonEncode({
+          'code': code,
+          'redirectUri': redirectUri,
+        }),
+      );
+      final data = _decode(res) as Map<String, dynamic>;
+      return AuthResponse(
+        token: data['token'] as String,
+        user: AppUser.fromJson(data['user'] as Map<String, dynamic>),
+      );
+    });
+  }
+
   Future<PhoneCheckResult> checkPhoneRegistered(String phoneNumber) {
     return _safeCall(() async {
       final res = await _http.post(
@@ -194,6 +215,8 @@ class ApiClient {
     String? lastName,
     String? email,
     String? displayName,
+    bool privacyAccepted = false,
+    String? privacyPolicyVersion,
   }) {
     return _safeCall(() async {
       final res = await _http.post(
@@ -209,6 +232,9 @@ class ApiClient {
           if (email != null && email.trim().isNotEmpty) 'email': email.trim(),
           if (displayName != null && displayName.trim().isNotEmpty)
             'displayName': displayName.trim(),
+          if (privacyAccepted) 'privacyAccepted': true,
+          if (privacyPolicyVersion != null && privacyPolicyVersion.isNotEmpty)
+            'privacyPolicyVersion': privacyPolicyVersion,
         }),
       );
       final data = _decode(res) as Map<String, dynamic>;
@@ -224,7 +250,10 @@ class ApiClient {
     required String code,
     String? firstName,
     String? lastName,
+    String? email,
     String? displayName,
+    required bool privacyAccepted,
+    required String privacyPolicyVersion,
   }) {
     return _safeCall(() async {
       final res = await _http.post(
@@ -237,8 +266,11 @@ class ApiClient {
             'firstName': firstName.trim(),
           if (lastName != null && lastName.trim().isNotEmpty)
             'lastName': lastName.trim(),
+          if (email != null && email.trim().isNotEmpty) 'email': email.trim(),
           if (displayName != null && displayName.trim().isNotEmpty)
             'displayName': displayName.trim(),
+          'privacyAccepted': privacyAccepted,
+          'privacyPolicyVersion': privacyPolicyVersion,
         }),
       );
       final data = _decode(res) as Map<String, dynamic>;

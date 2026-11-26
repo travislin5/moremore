@@ -67,6 +67,17 @@ class AuthController extends ChangeNotifier {
     await _saveSession(res);
   }
 
+  Future<void> lineLogin({
+    required String code,
+    required String redirectUri,
+  }) async {
+    final res = await api.lineLogin(
+      code: code,
+      redirectUri: redirectUri,
+    );
+    await _saveSession(res);
+  }
+
   Future<PhoneCheckResult> checkPhoneRegistered(String phoneNumber) {
     return api.checkPhoneRegistered(phoneNumber);
   }
@@ -82,6 +93,8 @@ class AuthController extends ChangeNotifier {
     String? lastName,
     String? email,
     String? displayName,
+    bool privacyAccepted = false,
+    String? privacyPolicyVersion,
   }) async {
     final res = await api.verifyPhoneOtp(
       phoneNumber: phoneNumber,
@@ -90,6 +103,8 @@ class AuthController extends ChangeNotifier {
       lastName: lastName,
       email: email,
       displayName: displayName,
+      privacyAccepted: privacyAccepted,
+      privacyPolicyVersion: privacyPolicyVersion,
     );
     await _saveSession(res);
   }
@@ -99,14 +114,20 @@ class AuthController extends ChangeNotifier {
     required String code,
     String? firstName,
     String? lastName,
+    String? email,
     String? displayName,
+    required bool privacyAccepted,
+    required String privacyPolicyVersion,
   }) async {
     final updatedUser = await api.completeProfile(
       phoneNumber: phoneNumber,
       code: code,
       firstName: firstName,
       lastName: lastName,
+      email: email,
       displayName: displayName,
+      privacyAccepted: privacyAccepted,
+      privacyPolicyVersion: privacyPolicyVersion,
     );
     _user = updatedUser;
     final prefs = await SharedPreferences.getInstance();

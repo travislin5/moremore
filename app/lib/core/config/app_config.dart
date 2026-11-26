@@ -15,6 +15,13 @@ class AppConfig {
     defaultValue: '',
   );
 
+  /// Optional LINE Login Channel ID (on Web, also set via
+  /// `<meta name="line-channel-id" ...>` in `web/index.html`).
+  static const String lineChannelId = String.fromEnvironment(
+    'LINE_CHANNEL_ID',
+    defaultValue: '',
+  );
+
   /// Resolves the backend URL safely across Web, Android Emulator, and iOS/macOS.
   /// For physical phones over Wi-Fi, pass `--dart-define=API_BASE_URL=http://<LAN_IP>:8080`.
   static String get apiBaseUrl {

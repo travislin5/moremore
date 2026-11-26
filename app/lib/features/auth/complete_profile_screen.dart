@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:senior_course_app/core/auth/auth_controller.dart';
 import 'package:senior_course_app/core/theme/senior_theme.dart';
+import 'package:senior_course_app/features/auth/privacy_consent_widgets.dart';
 
 /// Shown once after Google Sign-In when the user has not yet provided a
 /// verified phone number (Google OAuth supplies name + email, never phone).
@@ -22,17 +23,25 @@ class CompleteProfileScreen extends StatefulWidget {
 class _CompleteProfileScreenState extends State<CompleteProfileScreen> {
   late final TextEditingController _lastNameCtrl;
   late final TextEditingController _firstNameCtrl;
+  final _emailCtrl = TextEditingController();
   final _phoneCtrl = TextEditingController();
   final _otpCtrl = TextEditingController();
 
   bool _loading = false;
   bool _sendingOtp = false;
   bool _otpSent = false;
+  bool _privacyAccepted = false;
   String _verifiedPhoneTarget = '';
   String? _devOtpCode;
   String? _error;
   int _resendSeconds = 0;
   Timer? _cooldownTimer;
+
+  bool get _hasVerifiedEmail =>
+      (widget.auth.user?.email.trim().isNotEmpty ?? false);
+
+  bool get _hasVerifiedPhone =>
+      (widget.auth.user?.phoneNumber?.trim().isNotEmpty ?? false);
 
   @override
   void initState() {
@@ -77,6 +86,7 @@ class _CompleteProfileScreenState extends State<CompleteProfileScreen> {
     _cooldownTimer?.cancel();
     _lastNameCtrl.dispose();
     _firstNameCtrl.dispose();
+    _emailCtrl.dispose();
     _phoneCtrl.dispose();
     _otpCtrl.dispose();
     super.dispose();
@@ -142,18 +152,32 @@ class _CompleteProfileScreenState extends State<CompleteProfileScreen> {
   Future<void> _handleSaveProfile() async {
     final lastName = _lastNameCtrl.text.trim();
     final firstName = _firstNameCtrl.text.trim();
+    final enteredEmail = _emailCtrl.text.trim();
     final code = _otpCtrl.text.trim();
 
     if (lastName.isEmpty || firstName.isEmpty) {
       setState(() => _error = '請填寫您的姓氏與名字，方便課程老師稱呼您。');
       return;
     }
-    if (!_otpSent || _verifiedPhoneTarget.isEmpty) {
-      setState(() => _error = '請先點擊「發送簡訊驗證碼」以驗證您的手機號碼。');
-      return;
+    if (!_hasVerifiedEmail) {
+      if (enteredEmail.isEmpty ||
+          !RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$').hasMatch(enteredEmail)) {
+        setState(() => _error = '請填寫正確的電子信箱（例如 name@gmail.com）。');
+        return;
+      }
     }
-    if (code.length != 6) {
-      setState(() => _error = '請輸入 6 位數字簡訊驗證碼。');
+    if (!_hasVerifiedPhone) {
+      if (!_otpSent || _verifiedPhoneTarget.isEmpty) {
+        setState(() => _error = '請先點擊「發送簡訊驗證碼」以驗證您的手機號碼。');
+        return;
+      }
+      if (code.length != 6) {
+        setState(() => _error = '請輸入 6 位數字簡訊驗證碼。');
+        return;
+      }
+    }
+    if (!_privacyAccepted) {
+      setState(() => _error = '請先詳閱並勾選同意《個人資料蒐集告知暨隱私權聲明》。');
       return;
     }
 
@@ -163,10 +187,15 @@ class _CompleteProfileScreenState extends State<CompleteProfileScreen> {
     });
     try {
       await widget.auth.completeProfile(
-        phoneNumber: _verifiedPhoneTarget,
-        code: code,
+        phoneNumber: _hasVerifiedPhone
+            ? (widget.auth.user?.phoneNumber ?? '')
+            : _verifiedPhoneTarget,
+        code: _hasVerifiedPhone ? '' : code,
         firstName: firstName,
         lastName: lastName,
+        email: _hasVerifiedEmail ? null : enteredEmail,
+        privacyAccepted: _privacyAccepted,
+        privacyPolicyVersion: kPrivacyPolicyVersion,
       );
       if (mounted) {
         Navigator.of(context).pop(true);
@@ -260,7 +289,7 @@ class _CompleteProfileScreenState extends State<CompleteProfileScreen> {
                               const SizedBox(width: 8),
                               Expanded(
                                 child: Text(
-                                  'Google 信箱：$email',
+                                  '已驗證信箱：$email',
                                   overflow: TextOverflow.ellipsis,
                                   style: const TextStyle(
                                     fontSize: 15,
@@ -329,51 +358,104 @@ class _CompleteProfileScreenState extends State<CompleteProfileScreen> {
                           ),
                         ],
                       ),
-                      const SizedBox(height: 14),
-                      TextField(
-                        controller: _phoneCtrl,
-                        enabled: !busy,
-                        keyboardType: TextInputType.phone,
-                        autofillHints: const [AutofillHints.telephoneNumber],
-                        style: const TextStyle(
-                          fontSize: 19,
-                          fontWeight: FontWeight.w600,
-                          letterSpacing: 0.6,
-                        ),
-                        decoration: const InputDecoration(
-                          labelText: '手機號碼 *',
-                          hintText: '0912-345-678',
-                          prefixIcon: Icon(Icons.phone_android_rounded, size: 22),
-                        ),
-                        onChanged: (_) {
-                          if (_otpSent) {
-                            setState(() {
-                              _otpSent = false;
-                              _verifiedPhoneTarget = '';
-                              _devOtpCode = null;
-                              _otpCtrl.clear();
-                            });
-                          }
-                        },
-                      ),
-                      const SizedBox(height: 12),
-                      SizedBox(
-                        height: 52,
-                        child: OutlinedButton.icon(
-                          onPressed: (busy || _resendSeconds > 0)
-                              ? null
-                              : _handleSendOtp,
-                          icon: const Icon(Icons.sms_rounded, size: 22),
-                          label: Text(
-                            _sendingOtp
-                                ? '發送中...'
-                                : _resendSeconds > 0
-                                    ? '$_resendSeconds 秒後可重新發送驗證碼'
-                                    : (_otpSent ? '重新發送簡訊驗證碼' : '發送簡訊驗證碼'),
+                      if (!_hasVerifiedEmail) ...[
+                        const SizedBox(height: 14),
+                        TextField(
+                          controller: _emailCtrl,
+                          enabled: !busy,
+                          keyboardType: TextInputType.emailAddress,
+                          textInputAction: TextInputAction.next,
+                          autofillHints: const [AutofillHints.email],
+                          style: const TextStyle(
+                            fontSize: 19,
+                            fontWeight: FontWeight.w600,
+                          ),
+                          decoration: const InputDecoration(
+                            labelText: '電子信箱 *',
+                            hintText: '例如：name@gmail.com',
+                            prefixIcon: Icon(Icons.email_outlined, size: 22),
                           ),
                         ),
-                      ),
-                      if (_otpSent) ...[
+                      ],
+                      const SizedBox(height: 14),
+                      if (_hasVerifiedPhone)
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 14,
+                            vertical: 12,
+                          ),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFFF3F4F6),
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                          child: Row(
+                            children: [
+                              const Icon(
+                                Icons.verified_rounded,
+                                size: 20,
+                                color: Color(0xFF2E7D5B),
+                              ),
+                              const SizedBox(width: 8),
+                              Expanded(
+                                child: Text(
+                                  '已驗證手機：${_formatPhoneDisplay(widget.auth.user?.phoneNumber ?? '')}',
+                                  style: const TextStyle(
+                                    fontSize: 16,
+                                    fontWeight: FontWeight.w700,
+                                    color: SeniorTheme.ink,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        )
+                      else ...[
+                        TextField(
+                          controller: _phoneCtrl,
+                          enabled: !busy,
+                          keyboardType: TextInputType.phone,
+                          autofillHints: const [AutofillHints.telephoneNumber],
+                          style: const TextStyle(
+                            fontSize: 19,
+                            fontWeight: FontWeight.w600,
+                            letterSpacing: 0.6,
+                          ),
+                          decoration: const InputDecoration(
+                            labelText: '手機號碼 *',
+                            hintText: '0912-345-678',
+                            prefixIcon:
+                                Icon(Icons.phone_android_rounded, size: 22),
+                          ),
+                          onChanged: (_) {
+                            if (_otpSent) {
+                              setState(() {
+                                _otpSent = false;
+                                _verifiedPhoneTarget = '';
+                                _devOtpCode = null;
+                                _otpCtrl.clear();
+                              });
+                            }
+                          },
+                        ),
+                        const SizedBox(height: 12),
+                        SizedBox(
+                          height: 52,
+                          child: OutlinedButton.icon(
+                            onPressed: (busy || _resendSeconds > 0)
+                                ? null
+                                : _handleSendOtp,
+                            icon: const Icon(Icons.sms_rounded, size: 22),
+                            label: Text(
+                              _sendingOtp
+                                  ? '發送中...'
+                                  : _resendSeconds > 0
+                                      ? '$_resendSeconds 秒後可重新發送驗證碼'
+                                      : (_otpSent ? '重新發送簡訊驗證碼' : '發送簡訊驗證碼'),
+                            ),
+                          ),
+                        ),
+                      ],
+                      if (!_hasVerifiedPhone && _otpSent) ...[
                         const SizedBox(height: 14),
                         Container(
                           padding: const EdgeInsets.symmetric(
@@ -461,12 +543,28 @@ class _CompleteProfileScreenState extends State<CompleteProfileScreen> {
                           onSubmitted: (_) => _handleSaveProfile(),
                         ),
                       ],
-                      const SizedBox(height: 20),
+                      const SizedBox(height: 18),
+                      PrivacyConsentBox(
+                        accepted: _privacyAccepted,
+                        enabled: !busy,
+                        onChanged: (val) {
+                          setState(() {
+                            _privacyAccepted = val;
+                            if (val &&
+                                (_error?.contains('個人資料蒐集告知') ?? false)) {
+                              _error = null;
+                            }
+                          });
+                        },
+                      ),
+                      const SizedBox(height: 18),
                       SizedBox(
                         height: 56,
                         child: ElevatedButton.icon(
                           onPressed:
-                              (busy || !_otpSent) ? null : _handleSaveProfile,
+                              (busy || (!_hasVerifiedPhone && !_otpSent))
+                                  ? null
+                                  : _handleSaveProfile,
                           icon:
                               const Icon(Icons.check_circle_rounded, size: 24),
                           label: const Text('完成並開始使用'),

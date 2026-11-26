@@ -78,6 +78,88 @@
     };
   </script>
 
+  <!-- LINE Login Channel ID (from LINE Developers Console) -->
+  <meta name="line-channel-id" content="2012804479">
+  <script>
+    window.startLineWebLogin = function (channelId, onSuccess, onError) {
+      var resolvedId = channelId;
+      if (!resolvedId) {
+        var meta = document.querySelector('meta[name="line-channel-id"]');
+        resolvedId = meta ? meta.getAttribute('content') : '';
+      }
+      if (!resolvedId) {
+        onError('LINE Channel ID 尚未設定。');
+        return;
+      }
+
+      var redirectUri = window.location.origin + '/line-callback.html';
+      var state = 'line_' + Math.random().toString(36).slice(2) + '_' + Date.now();
+      var params = new URLSearchParams({
+        response_type: 'code',
+        client_id: resolvedId,
+        redirect_uri: redirectUri,
+        state: state,
+        scope: 'openid profile email',
+      });
+      var authUrl = 'https://access.line.me/oauth2/v2.1/authorize?' + params.toString();
+
+      var width = 520;
+      var height = 680;
+      var left = Math.max(0, Math.round((window.screen.width - width) / 2));
+      var top = Math.max(0, Math.round((window.screen.height - height) / 2));
+      var popup = window.open(
+        authUrl,
+        'line_login_popup',
+        'width=' + width + ',height=' + height + ',left=' + left + ',top=' + top + ',resizable=yes,scrollbars=yes'
+      );
+
+      if (!popup) {
+        onError('popup_failed_to_open');
+        return;
+      }
+
+      var finished = false;
+      var closePoll = null;
+
+      function cleanup() {
+        window.removeEventListener('message', onMessage);
+        if (closePoll) {
+          clearInterval(closePoll);
+          closePoll = null;
+        }
+      }
+
+      function onMessage(event) {
+        if (event.origin !== window.location.origin) return;
+        var data = event.data;
+        if (!data || data.type !== 'line-login-callback') return;
+        if (finished) return;
+        finished = true;
+        cleanup();
+
+        if (data.error) {
+          onError(data.error === 'access_denied' ? 'cancelled' : (data.errorDescription || data.error));
+          return;
+        }
+        if (data.state !== state || !data.code) {
+          onError('LINE 登入驗證狀態不符，請重試。');
+          return;
+        }
+        onSuccess(data.code, redirectUri);
+      }
+
+      window.addEventListener('message', onMessage);
+
+      closePoll = setInterval(function () {
+        if (popup.closed && !finished) {
+          finished = true;
+          cleanup();
+          onError('popup_closed');
+        }
+      }, 500);
+    };
+  </script>
+
   <!-- Favicon -->
   <link rel="icon" type="image/png" href="favicon.png"/>
 

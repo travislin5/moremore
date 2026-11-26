@@ -9,6 +9,7 @@ SET time_zone = '+00:00';
 CREATE TABLE IF NOT EXISTS users (
     id VARCHAR(36) PRIMARY KEY,
     google_id VARCHAR(255) UNIQUE NULL,
+    line_id VARCHAR(255) UNIQUE NULL,
     email VARCHAR(255) NULL UNIQUE,
     display_name VARCHAR(100) NOT NULL,
     first_name VARCHAR(50) NULL,
@@ -16,8 +17,24 @@ CREATE TABLE IF NOT EXISTS users (
     avatar_url VARCHAR(500) NULL,
     phone_number VARCHAR(30) NULL UNIQUE,
     role ENUM('user', 'vendor_admin') NOT NULL DEFAULT 'user',
+    signup_method ENUM('phone', 'google', 'line', 'dev') NOT NULL DEFAULT 'phone',
+    privacy_accepted_at DATETIME NULL,
+    privacy_policy_version VARCHAR(32) NULL,
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS user_identities (
+    id VARCHAR(36) PRIMARY KEY,
+    user_id VARCHAR(36) NOT NULL,
+    provider ENUM('google', 'line', 'phone') NOT NULL,
+    provider_user_id VARCHAR(255) NOT NULL,
+    provider_email VARCHAR(255) NULL,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    last_login_at DATETIME NULL,
+    UNIQUE KEY uk_provider_uid (provider, provider_user_id),
+    INDEX idx_identity_user (user_id),
+    CONSTRAINT fk_identity_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE IF NOT EXISTS phone_otp_codes (

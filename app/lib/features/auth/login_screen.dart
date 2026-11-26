@@ -9,6 +9,8 @@ import 'package:senior_course_app/core/config/app_config.dart';
 import 'package:senior_course_app/core/theme/senior_theme.dart';
 import 'package:senior_course_app/features/auth/complete_profile_screen.dart';
 import 'package:senior_course_app/features/auth/google_button.dart';
+import 'package:senior_course_app/features/auth/line_button.dart';
+import 'package:senior_course_app/features/auth/privacy_consent_widgets.dart';
 import 'package:senior_course_app/features/auth/register_phone_screen.dart';
 
 class LoginScreen extends StatefulWidget {
@@ -219,6 +221,16 @@ class _LoginScreenState extends State<LoginScreen> {
         phoneNumber: _sentPhone,
         code: code,
       );
+      if (!widget.adminOnly &&
+          (widget.auth.user?.needsProfileCompletion ?? false) &&
+          mounted) {
+        setState(() => _loading = false);
+        await Navigator.of(context).push<bool>(
+          MaterialPageRoute(
+            builder: (_) => CompleteProfileScreen(auth: widget.auth),
+          ),
+        );
+      }
       _completeIfModal();
     } catch (e) {
       if (mounted) {
@@ -314,6 +326,53 @@ class _LoginScreenState extends State<LoginScreen> {
         setState(() => _loading = false);
       }
     }
+  }
+
+  Future<void> _handleLineAuthCode(String code, String redirectUri) async {
+    if (_loading) return;
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
+    try {
+      await widget.auth.lineLogin(
+        code: code,
+        redirectUri: redirectUri,
+      );
+      if (!widget.adminOnly &&
+          (widget.auth.user?.needsProfileCompletion ?? false) &&
+          mounted) {
+        setState(() => _loading = false);
+        await Navigator.of(context).push<bool>(
+          MaterialPageRoute(
+            builder: (_) => CompleteProfileScreen(auth: widget.auth),
+          ),
+        );
+      }
+      _completeIfModal();
+    } catch (e) {
+      if (mounted) {
+        setState(() => _error = e.toString());
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _loading = false);
+      }
+    }
+  }
+
+  void _handleLineWebError(String error) {
+    if (!mounted) return;
+    if (error == 'popup_closed' || error == 'cancelled') {
+      setState(() => _loading = false);
+      return;
+    }
+    setState(() {
+      _loading = false;
+      _error = error == 'popup_failed_to_open'
+          ? '瀏覽器封鎖了 LINE 登入視窗，請允許彈出式視窗後再試一次。'
+          : 'LINE 登入失敗：$error';
+    });
   }
 
   Future<void> _handleMobileGoogleTap() async {
@@ -563,7 +622,7 @@ class _LoginScreenState extends State<LoginScreen> {
                         widget.promptMessage ??
                             (widget.adminOnly
                                 ? '請使用授權的管理員 Google 帳號登入後台'
-                                : '輸入手機號碼登入或建立新帳號，也能使用 Google 登入'),
+                                : '使用手機號碼、LINE 或 Google 快速登入報名課程'),
                         textAlign: TextAlign.center,
                         style: textTheme.bodyMedium,
                       ),
@@ -595,7 +654,7 @@ class _LoginScreenState extends State<LoginScreen> {
                             Padding(
                               padding: EdgeInsets.symmetric(horizontal: 12),
                               child: Text(
-                                '或使用 Google 帳號',
+                                '或使用社群帳號快速登入',
                                 style: TextStyle(
                                   fontSize: 15,
                                   color: SeniorTheme.inkSecondary,
@@ -607,6 +666,12 @@ class _LoginScreenState extends State<LoginScreen> {
                           ],
                         ),
                         const SizedBox(height: 16),
+                        LineSignInButton(
+                          disabled: _loading,
+                          onWebAuthCode: _handleLineAuthCode,
+                          onWebError: _handleLineWebError,
+                        ),
+                        const SizedBox(height: 12),
                       ],
                       if (_googleReady)
                         GoogleSignInButton(
@@ -671,6 +736,24 @@ class _LoginScreenState extends State<LoginScreen> {
                         ),
                       ],
                       const SizedBox(height: 14),
+                      if (!widget.adminOnly)
+                        TextButton.icon(
+                          onPressed: _loading
+                              ? null
+                              : () => showPrivacyPolicyDialog(context),
+                          icon: const Icon(
+                            Icons.privacy_tip_outlined,
+                            size: 19,
+                          ),
+                          label: const Text(
+                            '閱讀《個人資料蒐集告知暨隱私權聲明》',
+                            style: TextStyle(
+                              fontSize: 15,
+                              fontWeight: FontWeight.w600,
+                              decoration: TextDecoration.underline,
+                            ),
+                          ),
+                        ),
                       TextButton.icon(
                         onPressed: _loading ? null : _handleBackToHome,
                         icon: const Icon(Icons.arrow_back_rounded),

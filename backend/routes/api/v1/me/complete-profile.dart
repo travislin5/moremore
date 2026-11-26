@@ -18,7 +18,10 @@ Future<Response> onRequest(RequestContext context) {
     final code = (body['code'] as String?) ?? '';
     final firstName = body['firstName'] as String?;
     final lastName = body['lastName'] as String?;
+    final email = body['email'] as String?;
     final displayName = body['displayName'] as String?;
+    final privacyAccepted = body['privacyAccepted'] == true;
+    final privacyPolicyVersion = body['privacyPolicyVersion'] as String?;
 
     final updatedUser = await context.read<AuthService>().completeProfile(
           userId: authUser.id,
@@ -26,7 +29,10 @@ Future<Response> onRequest(RequestContext context) {
           code: code,
           firstName: firstName,
           lastName: lastName,
+          email: email,
           displayName: displayName,
+          privacyAccepted: privacyAccepted,
+          privacyPolicyVersion: privacyPolicyVersion,
         );
     return jsonOk({'user': updatedUser.toJson()});
   });
