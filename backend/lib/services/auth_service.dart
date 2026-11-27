@@ -1,13 +1,11 @@
 import 'dart:convert';
 import 'dart:io';
-import 'dart:math';
 
 import 'package:dart_jsonwebtoken/dart_jsonwebtoken.dart';
 import 'package:http/http.dart' as http;
 import 'package:senior_course_backend/config/env.dart';
 import 'package:senior_course_backend/db/database.dart';
 import 'package:senior_course_backend/models/user.dart';
-import 'package:senior_course_backend/services/sms_service.dart';
 import 'package:senior_course_backend/utils/http_helpers.dart';
 import 'package:uuid/uuid.dart';
 
@@ -41,17 +39,12 @@ class AuthUser {
 }
 
 class AuthService {
-  AuthService(this._db, this._env) : _sms = SmsService(_env);
+  AuthService(this._db, this._env);
 
   final Database _db;
   final AppEnv _env;
-  final SmsService _sms;
   final _uuid = const Uuid();
-  final _secureRandom = Random.secure();
 
-  static const int _otpTtlSeconds = 300;
-  static const int _otpCooldownSeconds = 30;
-  static const int _otpMaxAttempts = 5;
   static const String currentPrivacyPolicyVersion = '2026-11-v1';
 
   String _providerLabel(String? method) {
@@ -430,295 +423,6 @@ class AuthService {
     return cleaned;
   }
 
-  /// Checks whether a normalized Taiwan mobile number already has an account.
-  Future<Map<String, dynamic>> checkPhoneRegistered(String rawPhone) async {
-    final phone = _normalizeTaiwanPhone(rawPhone);
-    final existing = await _db.execute(
-      'SELECT id FROM users WHERE phone_number = :phone LIMIT 1',
-      {'phone': phone},
-    );
-    return {
-      'phoneNumber': phone,
-      'exists': existing.rows.isNotEmpty,
-    };
-  }
-
-  /// Generates a 6-digit SMS OTP, stores its SHA-256 hash, and dispatches via SmsService.
-  Future<Map<String, dynamic>> requestPhoneOtp(String rawPhone) async {
-    final phone = _normalizeTaiwanPhone(rawPhone);
-
-    // Rate-limit: 1 OTP per 30 seconds per phone number.
-    final recent = await _db.execute(
-      '''
-      SELECT TIMESTAMPDIFF(SECOND, created_at, CURRENT_TIMESTAMP) AS elapsed_sec
-      FROM phone_otp_codes
-      WHERE phone_number = :phone
-      ORDER BY created_at DESC
-      LIMIT 1
-      ''',
-      {'phone': phone},
-    );
-    if (recent.rows.isNotEmpty) {
-      final elapsed =
-          int.tryParse(recent.rows.first.assoc()['elapsed_sec'] ?? '');
-      if (elapsed != null && elapsed >= 0 && elapsed < _otpCooldownSeconds) {
-        final wait = _otpCooldownSeconds - elapsed;
-        throw ApiException(
-          HttpStatus.tooManyRequests,
-          '請稍候 $wait 秒後再重新寄送驗證碼。',
-        );
-      }
-    }
-
-    final code = _secureRandom.nextInt(1000000).toString().padLeft(6, '0');
-    final otpId = _uuid.v4();
-
-    // Invalidate any prior unused codes for this phone number.
-    await _db.execute(
-      '''
-      UPDATE phone_otp_codes
-      SET consumed_at = UTC_TIMESTAMP()
-      WHERE phone_number = :phone AND consumed_at IS NULL
-      ''',
-      {'phone': phone},
-    );
-
-    await _db.execute(
-      '''
-      INSERT INTO phone_otp_codes (id, phone_number, code_hash, expires_at)
-      VALUES (
-        :id,
-        :phone,
-        SHA2(CONCAT(:pepper, ':', :code), 256),
-        DATE_ADD(UTC_TIMESTAMP(), INTERVAL $_otpTtlSeconds SECOND)
-      )
-      ''',
-      {
-        'id': otpId,
-        'phone': phone,
-        'pepper': _env.jwtSecret,
-        'code': code,
-      },
-    );
-
-    await _sms.sendOtp(phoneNumber: phone, code: code);
-
-    final existingUser = await _db.execute(
-      'SELECT id FROM users WHERE phone_number = :phone LIMIT 1',
-      {'phone': phone},
-    );
-
-    return {
-      'phoneNumber': phone,
-      'expiresInSeconds': _otpTtlSeconds,
-      'resendCooldownSeconds': _otpCooldownSeconds,
-      'isExistingUser': existingUser.rows.isNotEmpty,
-      if (_env.isDevSms) 'devCode': code,
-    };
-  }
-
-  /// Verifies a 6-digit SMS OTP and logs in or creates the senior's account.
-  Future<AuthResult> verifyPhoneOtp({
-    required String rawPhone,
-    required String code,
-    String? firstName,
-    String? lastName,
-    String? email,
-    String? displayName,
-    bool privacyAccepted = false,
-    String? privacyPolicyVersion,
-  }) async {
-    final phone = _normalizeTaiwanPhone(rawPhone);
-    final cleanedCode = code.trim().replaceAll(RegExp(r'\s+'), '');
-    if (!RegExp(r'^\d{6}$').hasMatch(cleanedCode)) {
-      throw const ApiException(
-        HttpStatus.badRequest,
-        '請輸入 6 位數字簡訊驗證碼。',
-      );
-    }
-
-    final otpResult = await _db.execute(
-      '''
-      SELECT id,
-             attempts,
-             (expires_at < UTC_TIMESTAMP()) AS is_expired,
-             (code_hash = SHA2(CONCAT(:pepper, ':', :code), 256)) AS is_match
-      FROM phone_otp_codes
-      WHERE phone_number = :phone AND consumed_at IS NULL
-      ORDER BY created_at DESC
-      LIMIT 1
-      ''',
-      {
-        'phone': phone,
-        'pepper': _env.jwtSecret,
-        'code': cleanedCode,
-      },
-    );
-
-    if (otpResult.rows.isEmpty) {
-      throw const ApiException(
-        HttpStatus.unauthorized,
-        '請先點擊「取得簡訊驗證碼」。',
-      );
-    }
-
-    final row = otpResult.rows.first.assoc();
-    final otpId = row['id']!;
-    final attempts = int.tryParse(row['attempts'] ?? '0') ?? 0;
-    final isExpired = row['is_expired'] == '1';
-    final isMatch = row['is_match'] == '1';
-
-    if (isExpired) {
-      throw const ApiException(
-        HttpStatus.unauthorized,
-        '驗證碼已過期，請重新取得驗證碼。',
-      );
-    }
-
-    if (attempts >= _otpMaxAttempts) {
-      throw const ApiException(
-        HttpStatus.unauthorized,
-        '驗證碼錯誤次數過多，請重新取得驗證碼。',
-      );
-    }
-
-    if (!isMatch) {
-      final nextAttempts = attempts + 1;
-      await _db.execute(
-        'UPDATE phone_otp_codes SET attempts = :attempts WHERE id = :id',
-        {'attempts': nextAttempts, 'id': otpId},
-      );
-      final remaining = _otpMaxAttempts - nextAttempts;
-      throw ApiException(
-        HttpStatus.unauthorized,
-        remaining > 0
-            ? '驗證碼不正確，請再試一次（剩餘 $remaining 次機會）。'
-            : '驗證碼錯誤次數過多，請重新取得驗證碼。',
-      );
-    }
-
-    final existing = await _db.execute(
-      'SELECT * FROM users WHERE phone_number = :phone LIMIT 1',
-      {'phone': phone},
-    );
-
-    String resolvedDisplayName = '';
-    String? resolvedFirstName;
-    String? resolvedLastName;
-    String? resolvedEmail;
-
-    if (existing.rows.isEmpty) {
-      final fName = firstName?.trim() ?? '';
-      final lName = lastName?.trim() ?? '';
-      final fallbackName = displayName?.trim() ?? '';
-
-      if (fName.isNotEmpty && lName.isNotEmpty) {
-        final hasCjk = RegExp(r'[\u4E00-\u9FFF]').hasMatch('$lName$fName');
-        resolvedDisplayName = hasCjk ? '$lName$fName' : '$fName $lName';
-        resolvedFirstName = fName;
-        resolvedLastName = lName;
-      } else if (fallbackName.isNotEmpty) {
-        resolvedDisplayName = fallbackName;
-      } else {
-        throw const ApiException(
-          HttpStatus.badRequest,
-          '請填寫您的姓氏與名字。',
-        );
-      }
-
-      final trimmedEmail = email?.trim().toLowerCase() ?? '';
-      if (trimmedEmail.isEmpty ||
-          !RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$').hasMatch(trimmedEmail)) {
-        throw const ApiException(
-          HttpStatus.badRequest,
-          '請填寫正確的電子信箱格式。',
-        );
-      }
-
-      final emailConflict = await _db.execute(
-        'SELECT id, signup_method FROM users WHERE email = :email LIMIT 1',
-        {'email': trimmedEmail},
-      );
-      if (emailConflict.rows.isNotEmpty) {
-        final method = emailConflict.rows.first.assoc()['signup_method'];
-        throw ApiException(
-          HttpStatus.conflict,
-          '此電子信箱已透過「${_providerLabel(method)}」註冊過，請改用原本的方式登入或更換其他電子信箱。',
-        );
-      }
-      if (!privacyAccepted) {
-        throw const ApiException(
-          HttpStatus.badRequest,
-          '請先詳閱並勾選同意《個人資料蒐集告知暨隱私權聲明》。',
-        );
-      }
-
-      resolvedEmail = trimmedEmail;
-    }
-
-    final resolvedPolicyVersion =
-        (privacyPolicyVersion != null && privacyPolicyVersion.trim().isNotEmpty)
-            ? privacyPolicyVersion.trim()
-            : currentPrivacyPolicyVersion;
-
-    // Consume OTP only after all validations pass.
-    await _db.execute(
-      'UPDATE phone_otp_codes SET consumed_at = UTC_TIMESTAMP() WHERE id = :id',
-      {'id': otpId},
-    );
-
-    User user;
-    if (existing.rows.isNotEmpty) {
-      user = User.fromRow(existing.rows.first.assoc());
-      await _recordIdentity(
-        userId: user.id,
-        provider: 'phone',
-        providerUserId: phone,
-        providerEmail: user.email.isNotEmpty ? user.email : null,
-      );
-    } else {
-      final userId = _uuid.v4();
-      await _db.execute(
-        '''
-        INSERT INTO users (
-          id, email, display_name, first_name, last_name, phone_number, role,
-          signup_method, privacy_accepted_at, privacy_policy_version
-        )
-        VALUES (
-          :id, :email, :displayName, :firstName, :lastName, :phone, 'user',
-          'phone', UTC_TIMESTAMP(), :policyVersion
-        )
-        ''',
-        {
-          'id': userId,
-          'email': resolvedEmail,
-          'displayName': resolvedDisplayName,
-          'firstName': resolvedFirstName,
-          'lastName': resolvedLastName,
-          'phone': phone,
-          'policyVersion': resolvedPolicyVersion,
-        },
-      );
-      await _recordIdentity(
-        userId: userId,
-        provider: 'phone',
-        providerUserId: phone,
-        providerEmail: resolvedEmail,
-      );
-      final inserted = await _db.execute(
-        'SELECT * FROM users WHERE id = :id LIMIT 1',
-        {'id': userId},
-      );
-      user = User.fromRow(inserted.rows.first.assoc());
-    }
-
-    // 30-day session so seniors rarely need to re-verify via SMS.
-    return AuthResult(
-      token: signToken(user, expiresIn: const Duration(days: 30)),
-      user: user,
-    );
-  }
-
   /// Exchanges a LINE Login OAuth2 authorization code for tokens, verifies
   /// the ID token / profile, and upserts the user.
   Future<AuthResult> lineLogin({
@@ -934,12 +638,11 @@ class AuthService {
   }
 
   /// Completes a signed-in Google/LINE user's contact profile (name + email if
-  /// missing + SMS-verified phone number + PDPA consent) so organizers can
-  /// reliably reach them.
+  /// missing + contact phone number + PDPA consent) so organizers can reliably
+  /// reach them.
   Future<User> completeProfile({
     required String userId,
     required String rawPhone,
-    required String code,
     String? firstName,
     String? lastName,
     String? email,
@@ -968,7 +671,6 @@ class AuthService {
     }
     final currentRow = currentUserRes.rows.first.assoc();
     final existingEmail = (currentRow['email'] ?? '').trim().toLowerCase();
-    final existingPhone = (currentRow['phone_number'] ?? '').trim();
 
     String? emailToSave;
     if (existingEmail.isEmpty) {
@@ -1014,100 +716,19 @@ class AuthService {
       );
     }
 
-    String phoneToSave = existingPhone;
-    var linkedNewPhone = false;
+    final phoneToSave = _normalizeTaiwanPhone(rawPhone);
 
-    // Only require SMS OTP when the user does not already have a verified phone.
-    if (existingPhone.isEmpty) {
-      final phone = _normalizeTaiwanPhone(rawPhone);
-      final cleanedCode = code.trim().replaceAll(RegExp(r'\s+'), '');
-      if (!RegExp(r'^\d{6}$').hasMatch(cleanedCode)) {
-        throw const ApiException(
-          HttpStatus.badRequest,
-          '請輸入 6 位數字簡訊驗證碼。',
-        );
-      }
-
-      final otpResult = await _db.execute(
-        '''
-        SELECT id,
-               attempts,
-               (expires_at < UTC_TIMESTAMP()) AS is_expired,
-               (code_hash = SHA2(CONCAT(:pepper, ':', :code), 256)) AS is_match
-        FROM phone_otp_codes
-        WHERE phone_number = :phone AND consumed_at IS NULL
-        ORDER BY created_at DESC
-        LIMIT 1
-        ''',
-        {
-          'phone': phone,
-          'pepper': _env.jwtSecret,
-          'code': cleanedCode,
-        },
+    // Ensure phone is not already claimed by a different account.
+    final conflict = await _db.execute(
+      'SELECT id, signup_method FROM users WHERE phone_number = :phone AND id <> :userId LIMIT 1',
+      {'phone': phoneToSave, 'userId': userId},
+    );
+    if (conflict.rows.isNotEmpty) {
+      final method = conflict.rows.first.assoc()['signup_method'];
+      throw ApiException(
+        HttpStatus.conflict,
+        '此手機號碼已透過「${_providerLabel(method)}」綁定其他帳號，請確認號碼或改用原本的方式登入。',
       );
-
-      if (otpResult.rows.isEmpty) {
-        throw const ApiException(
-          HttpStatus.unauthorized,
-          '請先點擊「發送簡訊驗證碼」。',
-        );
-      }
-
-      final row = otpResult.rows.first.assoc();
-      final otpId = row['id']!;
-      final attempts = int.tryParse(row['attempts'] ?? '0') ?? 0;
-      final isExpired = row['is_expired'] == '1';
-      final isMatch = row['is_match'] == '1';
-
-      if (isExpired) {
-        throw const ApiException(
-          HttpStatus.unauthorized,
-          '驗證碼已過期，請重新發送驗證碼。',
-        );
-      }
-
-      if (attempts >= _otpMaxAttempts) {
-        throw const ApiException(
-          HttpStatus.unauthorized,
-          '驗證碼錯誤次數過多，請重新發送驗證碼。',
-        );
-      }
-
-      if (!isMatch) {
-        final nextAttempts = attempts + 1;
-        await _db.execute(
-          'UPDATE phone_otp_codes SET attempts = :attempts WHERE id = :id',
-          {'attempts': nextAttempts, 'id': otpId},
-        );
-        final remaining = _otpMaxAttempts - nextAttempts;
-        throw ApiException(
-          HttpStatus.unauthorized,
-          remaining > 0
-              ? '驗證碼不正確，請再試一次（剩餘 $remaining 次機會）。'
-              : '驗證碼錯誤次數過多，請重新發送驗證碼。',
-        );
-      }
-
-      // Ensure phone is not already claimed by a different account.
-      final conflict = await _db.execute(
-        'SELECT id, signup_method FROM users WHERE phone_number = :phone AND id <> :userId LIMIT 1',
-        {'phone': phone, 'userId': userId},
-      );
-      if (conflict.rows.isNotEmpty) {
-        final method = conflict.rows.first.assoc()['signup_method'];
-        throw ApiException(
-          HttpStatus.conflict,
-          '此手機號碼已透過「${_providerLabel(method)}」綁定其他帳號，請確認號碼或改用原本的方式登入。',
-        );
-      }
-
-      await _db.execute(
-        'UPDATE phone_otp_codes SET consumed_at = UTC_TIMESTAMP() WHERE id = :id',
-        {'id': otpId},
-      );
-
-      phoneToSave = phone;
-      linkedNewPhone = true;
     }
 
     await _db.execute(
@@ -1132,15 +753,6 @@ class AuthService {
         'policyVersion': resolvedPolicyVersion,
       },
     );
-
-    if (linkedNewPhone) {
-      await _recordIdentity(
-        userId: userId,
-        provider: 'phone',
-        providerUserId: phoneToSave,
-        providerEmail: emailToSave ?? (existingEmail.isNotEmpty ? existingEmail : null),
-      );
-    }
 
     final refreshed = await _db.execute(
       'SELECT * FROM users WHERE id = :id LIMIT 1',

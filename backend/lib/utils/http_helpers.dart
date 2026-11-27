@@ -13,9 +13,16 @@ class ApiException implements Exception {
   String toString() => 'ApiException($statusCode): $message';
 }
 
+const _noStoreHeaders = <String, Object>{
+  'Cache-Control': 'no-store, private',
+  'Pragma': 'no-cache',
+  'Vary': 'Authorization',
+};
+
 Response jsonOk(Object? data, {int statusCode = HttpStatus.ok}) {
   return Response.json(
     statusCode: statusCode,
+    headers: _noStoreHeaders,
     body: {'data': data},
   );
 }
@@ -27,6 +34,7 @@ Response jsonCreated(Object? data) {
 Response jsonError(int statusCode, String message) {
   return Response.json(
     statusCode: statusCode,
+    headers: _noStoreHeaders,
     body: {'error': message},
   );
 }

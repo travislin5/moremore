@@ -5,6 +5,7 @@ import 'package:senior_course_app/core/utils/date_formatters.dart';
 import 'package:senior_course_app/features/vendor_admin/course_form_dialog.dart';
 import 'package:senior_course_app/features/vendor_admin/course_history_dialog.dart';
 import 'package:senior_course_app/features/vendor_admin/roster_dialog.dart';
+import 'package:senior_course_app/features/vendor_admin/sessions_dialog.dart';
 import 'package:senior_course_app/features/vendor_admin/verify_course_dialog.dart';
 import 'package:senior_course_app/models/course.dart';
 
@@ -138,6 +139,19 @@ class _VendorDashboardScreenState extends State<VendorDashboardScreen> {
         course: course,
       ),
     );
+  }
+
+  Future<void> _openSessions(Course course) async {
+    final changed = await showDialog<bool>(
+      context: context,
+      builder: (_) => CourseSessionsDialog(
+        api: widget.auth.api,
+        course: course,
+      ),
+    );
+    if (changed == true) {
+      await _loadCourses();
+    }
   }
 
   Future<void> _confirmCancelCourse(Course course) async {
@@ -445,7 +459,8 @@ class _VendorDashboardScreenState extends State<VendorDashboardScreen> {
                       ),
                     ],
                   ),
-                  if (course.reviewNotes != null &&
+                  if ((course.isNeedsRevision || course.isRejected) &&
+                      course.reviewNotes != null &&
                       course.reviewNotes!.isNotEmpty) ...[
                     const SizedBox(height: 10),
                     Container(
@@ -532,6 +547,23 @@ class _VendorDashboardScreenState extends State<VendorDashboardScreen> {
                           onPressed: () => _openRoster(course),
                           icon: const Icon(Icons.people_alt_outlined, size: 20),
                           label: const Text('查看名單'),
+                        ),
+                      if (course.isRecurring && !course.isCancelled)
+                        OutlinedButton.icon(
+                          style: OutlinedButton.styleFrom(
+                            minimumSize: const Size(110, 44),
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 14,
+                              vertical: 10,
+                            ),
+                            textStyle: const TextStyle(
+                              fontSize: 16,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                          onPressed: () => _openSessions(course),
+                          icon: const Icon(Icons.event_busy_rounded, size: 20),
+                          label: const Text('堂次 / 停課'),
                         ),
                       if (!course.isNeedsRevision)
                         OutlinedButton.icon(

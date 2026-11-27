@@ -27,7 +27,7 @@ class _VerifyCourseDialogState extends State<VerifyCourseDialog> {
   @override
   void initState() {
     super.initState();
-    _notesCtrl = TextEditingController(text: widget.course.reviewNotes ?? '');
+    _notesCtrl = TextEditingController();
   }
 
   @override

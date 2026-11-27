@@ -144,6 +144,7 @@ CREATE TABLE IF NOT EXISTS course_sessions (
     start_time DATETIME NOT NULL,
     end_time DATETIME NOT NULL,
     status ENUM('scheduled', 'cancelled') NOT NULL DEFAULT 'scheduled',
+    note VARCHAR(120) NULL,
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     UNIQUE KEY uk_course_session_num (course_id, session_number),
     INDEX idx_session_course_start (course_id, start_time),

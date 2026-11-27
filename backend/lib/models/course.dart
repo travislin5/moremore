@@ -66,6 +66,7 @@ class CourseSession {
     required this.startTime,
     required this.endTime,
     required this.status,
+    this.note,
   });
 
   factory CourseSession.fromRow(Map<String, String?> row) {
@@ -75,6 +76,7 @@ class CourseSession {
       startTime: parseUtcDateTime(row['start_time']!),
       endTime: parseUtcDateTime(row['end_time']!),
       status: row['status'] ?? 'scheduled',
+      note: row['note'],
     );
   }
 
@@ -83,6 +85,7 @@ class CourseSession {
   final DateTime startTime;
   final DateTime endTime;
   final String status;
+  final String? note;
 
   Map<String, dynamic> toJson() => {
         'id': id,
@@ -90,6 +93,7 @@ class CourseSession {
         'startTime': startTime.toIso8601String(),
         'endTime': endTime.toIso8601String(),
         'status': status,
+        if (note != null && note!.isNotEmpty) 'note': note,
       };
 }
 

@@ -1,120 +1,111 @@
-# 樂齡課程平台 MVP (Senior Course Platform)
+# 樂齡學堂 MVP (Senior Course Platform)
 
-A lean MVP course registration platform designed for **senior citizens** (Mobile) and a **vendor admin portal** (Web), backed by **Dart Frog** on your dev laptop and **MySQL 8.0** running in Docker on an **Intel N100 Mini PC** over LAN.
+A lean course registration platform built for **Taiwan senior citizens (樂齡長輩)** and a **vendor admin portal**, powered by **Flutter** (`app/`), **Dart Frog** (`backend/`), and **MySQL 8.0** (`database/`).
 
 ---
 
 ## Architecture
 
-```
-Dev Laptop (macOS / Windows)                     Intel N100 Mini PC (Docker)
+```text
+Dev Laptop (macOS / Windows)                     MySQL 8.0 (Docker — Local or N100)
 ┌────────────────────────────────────┐           ┌───────────────────────────┐
-│ Flutter Client (app/)              │           │ MySQL 8.0 Container       │
-│  - Mobile: Senior Learner (繁體中文) │           │  - Port 3306:3306         │
-│  - Web: Vendor Admin + Preview     │           │  - Volume: mysql_data     │
+│ Flutter Web / Mobile (app/)        │           │ MySQL 8.0 Container       │
+│  - Public Catalog: /               │           │  - Port 3306              │
+│  - Admin Portal:   /#/admin        │           │  - Volume: mysql_data     │
 │            │ HTTP REST (:8080)     │           │  - Auto-init schema/seed  │
-│            v                       │  LAN:3306 │                           │
+│            v                       │ :3306     │                           │
 │ Dart Frog API (backend/)           ├──────────>│                           │
 └────────────────────────────────────┘           └───────────────────────────┘
 ```
 
 ---
 
-## 1. Setup Database on the Intel N100 (Docker)
+## How to Clone & Run on Any Laptop
 
-1. Copy the `database/` folder to your N100 (or clone this repo on the N100).
-2. Create `database/.env` from the root template:
+### Prerequisites
+Install these 4 tools on your laptop:
+1. **Git**
+2. **Docker Desktop** *(only needed if running MySQL locally instead of connecting to a shared server)*
+3. **Flutter SDK** (`>= 3.22.0`, includes Dart SDK `>= 3.3.0`)
+4. **Dart Frog CLI**:
    ```bash
-   cp .env.example database/.env
-   # Edit database/.env and set strong MYSQL_ROOT_PASSWORD and DB_PASSWORD
+   dart pub global activate dart_frog_cli
    ```
-3. Start MySQL 8.0:
-   ```bash
-   cd database
-   docker compose up -d
-   ```
-4. Verify container health and seeded tables:
-   ```bash
-   docker compose ps
-   docker exec -it senior_course_mysql mysql -u"$DB_USER" -p"$DB_PASSWORD" "$DB_NAME" -e "SELECT id, title, enrolled_count, capacity FROM courses;"
-   ```
-5. Make sure port `3306` is allowed from your local LAN in the N100 firewall (e.g. `sudo ufw allow from 192.168.0.0/16 to any port 3306`).
-
-> **Note**: `schema.sql` and `seed.sql` only run automatically on the **first** startup when `mysql_data` is empty. To reset completely during dev: `docker compose down -v && docker compose up -d`.
+   *(Make sure `~/.pub-cache/bin` is in your `PATH`.)*
 
 ---
 
-## 2. Run the Dart Frog Backend (Dev Laptop)
-
-**Prerequisites**: Dart SDK (`>=3.3.0`) and Dart Frog CLI (`dart pub global activate dart_frog_cli`).
-
-1. Configure backend environment:
-   ```bash
-   cp .env.example backend/.env
-   # Edit backend/.env: set DB_HOST to your N100 LAN IP (e.g. 192.168.1.100)
-   # and match DB_USER / DB_PASSWORD / DB_NAME with database/.env
-   ```
-2. Install dependencies and start the server:
-   ```bash
-   cd backend
-   dart pub get
-   dart_frog dev
-   ```
-3. Verify connectivity to N100 MySQL:
-   ```bash
-   curl http://localhost:8080/api/v1/health
-   ```
-4. Optional end-to-end API smoke test:
-   ```bash
-   bash backend/scripts/smoke_test.sh
-   ```
+### Step 1: Clone the Repository
+```bash
+git clone <YOUR_GITHUB_REPO_URL>
+cd senior_course_platform
+```
 
 ---
 
-## 3. Run the Flutter App (Dev Laptop)
+### Step 2: Start MySQL 8.0
+Choose **Option A** (standalone on your own laptop) or **Option B** (connect to a shared N100/server DB):
 
-**Prerequisites**: Flutter SDK (`>=3.22.0`).
+#### Option A — Run MySQL locally with Docker Desktop
+```bash
+cp .env.example database/.env
+# Edit database/.env: set MYSQL_ROOT_PASSWORD and DB_PASSWORD
+cd database
+docker compose up -d
+```
+`database/schema.sql` and `database/seed.sql` automatically create all tables and sample courses on first boot.
+*(To wipe and re-seed from scratch: `docker compose down -v && docker compose up -d`.)*
 
-1. On first setup, generate platform runner folders (`ios/`, `android/`, `web/`) without overwriting `lib/` or `pubspec.yaml`:
-   ```bash
-   cd app
-   flutter create . --platforms=ios,android,web --org com.seniorcourse
-   flutter pub get
-   ```
-2. **Run on Chrome Web (Public Senior Catalog `/` & Vendor Admin `/#/admin`)**:
-   ```bash
-   flutter run -d chrome
-   ```
-   - Uses `http://localhost:8080` by default.
-   - Public Senior Catalog (no login required): `http://localhost:<port>/`
-   - Vendor Admin Portal: `http://localhost:<port>/#/admin`
-3. **Run Senior Learner App (Android Emulator / iOS Simulator / Physical Phone)**:
-   - **Android Emulator** (automatically defaults to `http://10.0.2.2:8080`):
-     ```bash
-     flutter run
-     ```
-   - **Physical Phone on Wi-Fi** (pass your dev laptop's LAN IP):
-     ```bash
-     flutter run --dart-define=API_BASE_URL=http://<YOUR_LAPTOP_LAN_IP>:8080
-     ```
+#### Option B — Connect to a shared remote/LAN MySQL (e.g. N100 via Tailscale)
+Skip Docker on your laptop and simply put the shared server IP in `backend/.env` (`DB_HOST`) in Step 3.
 
 ---
 
-## 4. API Overview (`/api/v1`)
+### Step 3: Configure & Start the Backend (Terminal 1)
+```bash
+cp backend/.env.example backend/.env
+```
+Edit `backend/.env`:
+- `DB_HOST`: `127.0.0.1` (for local Docker) or your shared MySQL server IP
+- `DB_PASSWORD`: must match `database/.env`
+- `JWT_SECRET`: any random 32+ character string
+- `GOOGLE_CLIENT_ID`: Google OAuth 2.0 Web Client ID (optional if using 1-click Dev Login)
+- `LINE_CHANNEL_ID` & `LINE_CHANNEL_SECRET`: from LINE Developers Console (optional)
+- `ADMIN_EMAILS`: comma-separated Google emails granted `vendor_admin` access
 
-| Method | Path | Auth | Description |
-| --- | --- | --- | --- |
-| `GET` | `/api/v1/health` | Public | Verify backend & MySQL connectivity |
-| `POST` | `/api/v1/auth/dev-login` | Public | 1-click dev login (`{"role": "user" \| "vendor_admin"}`) |
-| `POST` | `/api/v1/auth/google` | Public | Google ID token login |
-| `GET` | `/api/v1/courses` | Optional | List courses (`?category=...&includeAll=true`) |
-| `GET` | `/api/v1/courses/:id` | Optional | Course detail + quota + caller enrollment status |
-| `POST` | `/api/v1/courses` | Vendor | Upload a new course (starts as `pending_review`) |
-| `POST` | `/api/v1/courses/:id/verify` | Vendor | Verify & publish a course to the user frontend |
-| `PUT` | `/api/v1/courses/:id` | Vendor | Update an existing course |
-| `DELETE` | `/api/v1/courses/:id` | Vendor | Soft-cancel a course (`status = 'cancelled'`) |
-| `POST` | `/api/v1/courses/:id/enroll` | Auth | Transactional enrollment with row lock |
-| `POST` | `/api/v1/courses/:id/unenroll` | Auth | Transactional unenrollment |
-| `GET` | `/api/v1/courses/:id/roster` | Vendor | List confirmed enrolled students |
-| `GET` | `/api/v1/me/enrollments` | Auth | Current user's enrollments |
-| `GET` | `/api/v1/users/:userId/enrollments` | Self/Vendor | Specific user's enrollments |
+Install dependencies and run:
+```bash
+cd backend
+dart pub get
+dart_frog dev
+```
+Verify it's healthy:
+```bash
+curl http://localhost:8080/api/v1/health
+```
+
+---
+
+### Step 4: Run the Flutter App (Terminal 2)
+```bash
+cd app
+flutter pub get
+flutter run -d chrome --web-port 3000
+```
+- **Why `--web-port 3000`?** Google OAuth (`http://localhost:3000`) and LINE Login (`http://localhost:3000/line-callback.html`) require a fixed callback port.
+- **Public Senior Catalog**: `http://localhost:3000/`
+- **Admin Dashboard**: `http://localhost:3000/#/admin`
+- **Quick Local Testing (no Google/LINE setup needed)**: In debug mode, the Login screen includes a **「一鍵開發登入」** button for both Learners and Admins.
+
+---
+
+## Key Features
+- **Public Learner Experience (`/`)**: Guest browsing first, distinct category tags, visual font-size picker (`標準` / `較大` / `最大`), 1-tap enrollment, recurring seasonal schedules with holiday/skip notices, and 2-tab 「我的課」 (`即將上課` / `歷史紀錄`).
+- **Authentication & Taiwan PDPA**: LINE Login + Google Sign-In, strict Enterprise `user_identities` (no silent account merging), 1-time contact profile completion (First/Last Name, Email, Phone), and Taiwan PDPA 第 8 條 consent notice with recorded timestamp & version.
+- **Vendor Admin Portal (`/#/admin`)**: Course upload/edit (single & weekly recurring schedules + per-date holiday/skip reasons), 3-way review workflow (`核准發布` / `退回修改` / `退件`), chronological revision history timeline, and numbered sign-up roster with attendance check-in.
+
+---
+
+## Security Hygiene
+- **Never commit `.env` files** (`.gitignore` excludes `.env`, `backend/.env`, `database/.env`).
+- `pubspec.lock` is committed in both `backend/` and `app/` for reproducible builds across macOS and Windows.

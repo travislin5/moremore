@@ -21,6 +21,13 @@ class CourseFormDialog extends StatefulWidget {
 class _CourseFormDialogState extends State<CourseFormDialog> {
   static const _categories = ['數位科技', '運動保健', '藝文手作', '生活保健'];
   static const _weekdayLabels = ['一', '二', '三', '四', '五', '六', '日'];
+  static const _skipPresetReasons = [
+    '國定假日',
+    '場地維護',
+    '講師請假',
+    '颱風 / 天候',
+    '社區活動暫停',
+  ];
 
   final _formKey = GlobalKey<FormState>();
   late final TextEditingController _titleCtrl;
@@ -40,6 +47,9 @@ class _CourseFormDialogState extends State<CourseFormDialog> {
   late DateTime _startLocal;
   late DateTime _endLocal;
   late DateTime _seriesEndLocal;
+
+  /// Map of ISO date (`YYYY-MM-DD`) -> per-date skip reason note.
+  final Map<String, String> _skippedDates = {};
 
   bool _saving = false;
   String? _error;
@@ -88,6 +98,30 @@ class _CourseFormDialogState extends State<CourseFormDialog> {
     } else {
       _seriesEndLocal = _startLocal.add(const Duration(days: 84)); // ~12 weeks
     }
+
+    if (e != null && e.isRecurring) {
+      _loadExistingSkippedDates(e.id);
+    }
+  }
+
+  Future<void> _loadExistingSkippedDates(String courseId) async {
+    try {
+      final detail = await widget.api.fetchCourseDetail(courseId);
+      if (!mounted) return;
+      final loaded = <String, String>{};
+      for (final s in detail.sessions) {
+        if (s.isCancelled) {
+          final local = s.startTime.toLocal();
+          final iso = DateFormatters.formatIsoDate(local);
+          loaded[iso] = (s.note ?? '').trim();
+        }
+      }
+      if (loaded.isNotEmpty) {
+        setState(() => _skippedDates.addAll(loaded));
+      }
+    } catch (_) {
+      // Non-blocking: admin can still toggle dates freely.
+    }
   }
 
   @override
@@ -102,22 +136,142 @@ class _CourseFormDialogState extends State<CourseFormDialog> {
     super.dispose();
   }
 
-  int _previewSessionCount() {
-    if (_scheduleType != 'recurring' || _recurrenceDays.isEmpty) return 1;
-    final startDay = DateTime(_startLocal.year, _startLocal.month, _startLocal.day);
-    final endDay =
-        DateTime(_seriesEndLocal.year, _seriesEndLocal.month, _seriesEndLocal.day);
-    if (endDay.isBefore(startDay)) return 0;
+  List<DateTime> _previewDates() {
+    if (_scheduleType != 'recurring' || _recurrenceDays.isEmpty) return [];
+    final startDay =
+        DateTime(_startLocal.year, _startLocal.month, _startLocal.day);
+    final endDay = DateTime(
+      _seriesEndLocal.year,
+      _seriesEndLocal.month,
+      _seriesEndLocal.day,
+    );
+    if (endDay.isBefore(startDay)) return [];
 
-    var count = 0;
+    final dates = <DateTime>[];
     var cursor = startDay;
-    while (!cursor.isAfter(endDay) && count <= 105) {
+    while (!cursor.isAfter(endDay) && dates.length <= 105) {
       if (_recurrenceDays.contains(cursor.weekday)) {
-        count++;
+        dates.add(cursor);
       }
       cursor = cursor.add(const Duration(days: 1));
     }
-    return count;
+    return dates;
+  }
+
+  Future<void> _editSkippedDate(DateTime date) async {
+    final iso = DateFormatters.formatIsoDate(date);
+    final isCurrentlySkipped = _skippedDates.containsKey(iso);
+    final wd = _weekdayLabels[date.weekday - 1];
+    final dateLabel = '${date.year}/${date.month}/${date.day} (週$wd)';
+    final reasonCtrl = TextEditingController(
+      text: isCurrentlySkipped ? (_skippedDates[iso] ?? '') : '',
+    );
+
+    final action = await showDialog<String>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setLocal) => AlertDialog(
+          title: Text(
+            isCurrentlySkipped ? '編輯停課原因' : '設定停課日期',
+          ),
+          content: SizedBox(
+            width: 420,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text(
+                  dateLabel,
+                  style: const TextStyle(
+                    fontSize: 17,
+                    fontWeight: FontWeight.w800,
+                    color: SeniorTheme.ink,
+                  ),
+                ),
+                const SizedBox(height: 12),
+                const Text(
+                  '選擇停課原因（可點選或自行輸入）',
+                  style: TextStyle(
+                    fontSize: 14,
+                    fontWeight: FontWeight.w700,
+                    color: SeniorTheme.inkSecondary,
+                  ),
+                ),
+                const SizedBox(height: 8),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: _skipPresetReasons.map((preset) {
+                    final active = reasonCtrl.text.trim() == preset;
+                    return ActionChip(
+                      label: Text(
+                        preset,
+                        style: TextStyle(
+                          fontSize: 14,
+                          fontWeight: FontWeight.w700,
+                          color: active ? Colors.white : SeniorTheme.primaryDark,
+                        ),
+                      ),
+                      backgroundColor: active
+                          ? SeniorTheme.primary
+                          : SeniorTheme.primarySoft,
+                      side: BorderSide.none,
+                      onPressed: () {
+                        setLocal(() => reasonCtrl.text = preset);
+                      },
+                    );
+                  }).toList(),
+                ),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: reasonCtrl,
+                  maxLength: 60,
+                  decoration: const InputDecoration(
+                    labelText: '停課原因（選填，學員將看到此說明）',
+                    hintText: '例如：場地借用、講師請假、清明連假',
+                  ),
+                  onChanged: (_) => setLocal(() {}),
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            if (isCurrentlySkipped)
+              TextButton(
+                style: TextButton.styleFrom(
+                  foregroundColor: const Color(0xFF2E7D5B),
+                ),
+                onPressed: () => Navigator.of(ctx).pop('restore'),
+                child: const Text('恢復正常上課'),
+              ),
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(),
+              child: const Text('取消'),
+            ),
+            ElevatedButton(
+              style: ElevatedButton.styleFrom(
+                backgroundColor: SeniorTheme.dangerFg,
+                minimumSize: const Size(110, 44),
+              ),
+              onPressed: () => Navigator.of(ctx).pop('skip'),
+              child: Text(isCurrentlySkipped ? '更新原因' : '確認停課'),
+            ),
+          ],
+        ),
+      ),
+    );
+
+    final trimmedReason = reasonCtrl.text.trim();
+    reasonCtrl.dispose();
+
+    if (!mounted || action == null) return;
+    setState(() {
+      if (action == 'restore') {
+        _skippedDates.remove(iso);
+      } else if (action == 'skip') {
+        _skippedDates[iso] = trimmedReason;
+      }
+    });
   }
 
   Future<void> _pickSingleDateTime({required bool isStart}) async {
@@ -233,18 +387,29 @@ class _CourseFormDialogState extends State<CourseFormDialog> {
       return;
     }
 
+    List<Map<String, String>> skippedPayload = const [];
     if (_scheduleType == 'recurring') {
       if (_recurrenceDays.isEmpty) {
         setState(() => _error = '請至少選擇一個每週上課星期。');
         return;
       }
-      final count = _previewSessionCount();
-      if (count <= 0) {
+      final dates = _previewDates();
+      if (dates.isEmpty) {
         setState(() => _error = '所選開課與結業日期之間沒有符合星期的上課日。');
         return;
       }
-      if (count > 104) {
+      if (dates.length > 104) {
         setState(() => _error = '單一期課最多 104 堂，請縮短日期區間。');
+        return;
+      }
+      final validIsoDates =
+          dates.map(DateFormatters.formatIsoDate).toSet();
+      skippedPayload = _skippedDates.entries
+          .where((e) => validIsoDates.contains(e.key))
+          .map((e) => {'date': e.key, 'note': e.value})
+          .toList();
+      if (skippedPayload.length >= dates.length) {
+        setState(() => _error = '至少須保留 1 堂正常上課日期，不可全部設為停課。');
         return;
       }
     }
@@ -271,6 +436,7 @@ class _CourseFormDialogState extends State<CourseFormDialog> {
         'recurrenceDays': sortedDays,
         'seriesEndDate': DateFormatters.formatIsoDate(_seriesEndLocal),
         'timezoneOffsetMinutes': DateTime.now().timeZoneOffset.inMinutes,
+        'skippedDates': skippedPayload,
       },
       'capacity': int.parse(_capacityCtrl.text.trim()),
       'priceTwd': int.parse(_priceCtrl.text.trim()),
@@ -301,7 +467,13 @@ class _CourseFormDialogState extends State<CourseFormDialog> {
   Widget build(BuildContext context) {
     final isEdit = widget.existing != null;
     final isResubmitting = widget.existing?.isNeedsRevision ?? false;
-    final previewCount = _previewSessionCount();
+    final previewDates = _previewDates();
+    final previewCount = previewDates.length;
+    final validIsoSet =
+        previewDates.map(DateFormatters.formatIsoDate).toSet();
+    final activeSkippedCount =
+        _skippedDates.keys.where(validIsoSet.contains).length;
+    final activeSessionCount = previewCount - activeSkippedCount;
 
     return AlertDialog(
       title: Text(
@@ -317,6 +489,8 @@ class _CourseFormDialogState extends State<CourseFormDialog> {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 if (isEdit &&
+                    (widget.existing!.isNeedsRevision ||
+                        widget.existing!.isRejected) &&
                     widget.existing?.reviewNotes != null &&
                     widget.existing!.reviewNotes!.isNotEmpty) ...[
                   Container(
@@ -639,7 +813,9 @@ class _CourseFormDialogState extends State<CourseFormDialog> {
                                 ? '預覽：${DateFormatters.recurrenceDaysLabel(_recurrenceDays.toList())} '
                                     '${DateFormatters.timeRange(_startLocal.toUtc(), _endLocal.toUtc())}\n'
                                     '${DateFormatters.formatDateSlash(_startLocal)} – '
-                                    '${DateFormatters.formatDateSlash(_seriesEndLocal)}（共 $previewCount 堂）'
+                                    '${DateFormatters.formatDateSlash(_seriesEndLocal)}'
+                                    '（共 $activeSessionCount 堂上課'
+                                    '${activeSkippedCount > 0 ? "・$activeSkippedCount 天停課" : ""}）'
                                 : '所選日期區間內沒有符合的星期，請調整日期或星期',
                             style: TextStyle(
                               fontSize: 15,
@@ -650,6 +826,118 @@ class _CourseFormDialogState extends State<CourseFormDialog> {
                             ),
                           ),
                         ),
+                        if (previewDates.isNotEmpty) ...[
+                          const SizedBox(height: 12),
+                          const Text(
+                            '停課日期設定（點擊任一日期，可自訂該日停課原因或恢復上課）',
+                            style: TextStyle(
+                              fontSize: 14,
+                              fontWeight: FontWeight.w700,
+                              color: SeniorTheme.inkSecondary,
+                            ),
+                          ),
+                          const SizedBox(height: 8),
+                          ConstrainedBox(
+                            constraints: const BoxConstraints(maxHeight: 170),
+                            child: SingleChildScrollView(
+                              child: Wrap(
+                                spacing: 8,
+                                runSpacing: 8,
+                                children: previewDates.map((d) {
+                                  final iso = DateFormatters.formatIsoDate(d);
+                                  final isSkipped =
+                                      _skippedDates.containsKey(iso);
+                                  final wd = _weekdayLabels[d.weekday - 1];
+                                  final label = '${d.month}/${d.day} ($wd)';
+                                  return InkWell(
+                                    borderRadius: BorderRadius.circular(999),
+                                    onTap: () => _editSkippedDate(d),
+                                    child: Container(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 11,
+                                        vertical: 6,
+                                      ),
+                                      decoration: BoxDecoration(
+                                        color: isSkipped
+                                            ? SeniorTheme.dangerBg
+                                            : SeniorTheme.surface,
+                                        borderRadius:
+                                            BorderRadius.circular(999),
+                                        border: Border.all(
+                                          color: isSkipped
+                                              ? SeniorTheme.dangerFg
+                                              : SeniorTheme.cardBorder,
+                                          width: isSkipped ? 1.4 : 1,
+                                        ),
+                                      ),
+                                      child: Row(
+                                        mainAxisSize: MainAxisSize.min,
+                                        children: [
+                                          Text(
+                                            isSkipped ? '$label 停課' : label,
+                                            style: TextStyle(
+                                              fontSize: 14,
+                                              fontWeight: FontWeight.w700,
+                                              color: isSkipped
+                                                  ? SeniorTheme.dangerFg
+                                                  : SeniorTheme.ink,
+                                              decoration: isSkipped
+                                                  ? TextDecoration.lineThrough
+                                                  : null,
+                                            ),
+                                          ),
+                                          if (isSkipped) ...[
+                                            const SizedBox(width: 4),
+                                            const Icon(
+                                              Icons.edit_outlined,
+                                              size: 14,
+                                              color: SeniorTheme.dangerFg,
+                                            ),
+                                          ],
+                                        ],
+                                      ),
+                                    ),
+                                  );
+                                }).toList(),
+                              ),
+                            ),
+                          ),
+                          if (activeSkippedCount > 0) ...[
+                            const SizedBox(height: 10),
+                            Container(
+                              width: double.infinity,
+                              padding: const EdgeInsets.all(10),
+                              decoration: BoxDecoration(
+                                color: SeniorTheme.dangerBg,
+                                borderRadius: BorderRadius.circular(10),
+                              ),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: previewDates
+                                    .where((d) => _skippedDates.containsKey(
+                                        DateFormatters.formatIsoDate(d)))
+                                    .map((d) {
+                                  final iso = DateFormatters.formatIsoDate(d);
+                                  final note = _skippedDates[iso] ?? '';
+                                  final wd = _weekdayLabels[d.weekday - 1];
+                                  return Padding(
+                                    padding:
+                                        const EdgeInsets.symmetric(vertical: 2),
+                                    child: Text(
+                                      '• ${d.month}/${d.day} (週$wd) 停課'
+                                      '${note.isNotEmpty ? "：$note" : ""}',
+                                      style: const TextStyle(
+                                        fontSize: 14,
+                                        fontWeight: FontWeight.w700,
+                                        color: SeniorTheme.dangerFg,
+                                      ),
+                                    ),
+                                  );
+                                }).toList(),
+                              ),
+                            ),
+                          ],
+                        ],
                       ],
                     ),
                   ),

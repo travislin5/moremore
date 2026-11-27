@@ -29,6 +29,7 @@ class _SeniorCourseDetailScreenState extends State<SeniorCourseDetailScreen> {
   bool _submitting = false;
   bool _didMutate = false;
   String? _error;
+  int _refreshRequestId = 0;
 
   @override
   void initState() {
@@ -38,21 +39,31 @@ class _SeniorCourseDetailScreenState extends State<SeniorCourseDetailScreen> {
   }
 
   Future<void> _refresh() async {
+    final requestId = ++_refreshRequestId;
+    final requestUserId = widget.auth.user?.id;
     setState(() {
       _loading = _course == null;
       _error = null;
     });
     try {
       final latest = await widget.auth.api.fetchCourseDetail(widget.courseId);
-      if (mounted) {
-        setState(() => _course = latest);
+      if (!mounted ||
+          requestId != _refreshRequestId ||
+          widget.auth.user?.id != requestUserId) {
+        return;
       }
+      setState(() => _course = latest);
     } catch (e) {
-      if (mounted) {
-        setState(() => _error = e.toString());
+      if (!mounted ||
+          requestId != _refreshRequestId ||
+          widget.auth.user?.id != requestUserId) {
+        return;
       }
+      setState(() => _error = e.toString());
     } finally {
-      if (mounted) {
+      if (mounted &&
+          requestId == _refreshRequestId &&
+          widget.auth.user?.id == requestUserId) {
         setState(() => _loading = false);
       }
     }
@@ -348,9 +359,20 @@ class _SeniorCourseDetailScreenState extends State<SeniorCourseDetailScreen> {
                           const SizedBox(height: 20),
                           if (course.isRecurring &&
                               course.sessions.isNotEmpty) ...[
-                            Text(
-                              '上課日期一覽（共 ${course.sessions.length} 堂）',
-                              style: textTheme.headlineSmall,
+                            Builder(
+                              builder: (context) {
+                                final skippedCount = course.sessions
+                                    .where((s) => s.isCancelled)
+                                    .length;
+                                final activeCount =
+                                    course.sessions.length - skippedCount;
+                                return Text(
+                                  skippedCount > 0
+                                      ? '上課日期一覽（共 $activeCount 堂・$skippedCount 天停課）'
+                                      : '上課日期一覽（共 $activeCount 堂）',
+                                  style: textTheme.headlineSmall,
+                                );
+                              },
                             ),
                             const SizedBox(height: 10),
                             Card(
@@ -358,11 +380,14 @@ class _SeniorCourseDetailScreenState extends State<SeniorCourseDetailScreen> {
                                 padding: const EdgeInsets.all(16),
                                 child: Column(
                                   children: course.sessions.map((s) {
+                                    final cancelled = s.isCancelled;
                                     return Padding(
                                       padding: const EdgeInsets.symmetric(
-                                        vertical: 6,
+                                        vertical: 7,
                                       ),
                                       child: Row(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.start,
                                         children: [
                                           Container(
                                             padding: const EdgeInsets.symmetric(
@@ -370,32 +395,67 @@ class _SeniorCourseDetailScreenState extends State<SeniorCourseDetailScreen> {
                                               vertical: 4,
                                             ),
                                             decoration: BoxDecoration(
-                                              color: SeniorTheme.primarySoft,
+                                              color: cancelled
+                                                  ? SeniorTheme.dangerBg
+                                                  : SeniorTheme.primarySoft,
                                               borderRadius:
                                                   BorderRadius.circular(8),
                                             ),
                                             child: Text(
-                                              '第 ${s.sessionNumber} 堂',
-                                              style: const TextStyle(
+                                              cancelled
+                                                  ? '停課'
+                                                  : '第 ${s.sessionNumber} 堂',
+                                              style: TextStyle(
                                                 fontSize: 16,
                                                 fontWeight: FontWeight.w800,
-                                                color: SeniorTheme.primaryDark,
+                                                color: cancelled
+                                                    ? SeniorTheme.dangerFg
+                                                    : SeniorTheme.primaryDark,
                                               ),
                                             ),
                                           ),
                                           const SizedBox(width: 12),
                                           Expanded(
-                                            child: Text(
-                                              DateFormatters
-                                                  .seniorCompactSchedule(
-                                                s.startTime,
-                                                s.endTime,
-                                              ),
-                                              style: const TextStyle(
-                                                fontSize: 18,
-                                                fontWeight: FontWeight.w600,
-                                                color: SeniorTheme.ink,
-                                              ),
+                                            child: Column(
+                                              crossAxisAlignment:
+                                                  CrossAxisAlignment.start,
+                                              children: [
+                                                Text(
+                                                  DateFormatters
+                                                      .seniorCompactSchedule(
+                                                    s.startTime,
+                                                    s.endTime,
+                                                  ),
+                                                  style: TextStyle(
+                                                    fontSize: 18,
+                                                    fontWeight: FontWeight.w600,
+                                                    color: cancelled
+                                                        ? SeniorTheme
+                                                            .inkSecondary
+                                                        : SeniorTheme.ink,
+                                                    decoration: cancelled
+                                                        ? TextDecoration
+                                                            .lineThrough
+                                                        : null,
+                                                  ),
+                                                ),
+                                                if (cancelled) ...[
+                                                  const SizedBox(height: 2),
+                                                  Text(
+                                                    (s.note != null &&
+                                                            s.note!.isNotEmpty)
+                                                        ? '當日停課（${s.note}）'
+                                                        : '當日停課（不需出席）',
+                                                    style: const TextStyle(
+                                                      fontSize: 15,
+                                                      fontWeight:
+                                                          FontWeight.w700,
+                                                      color:
+                                                          SeniorTheme.dangerFg,
+                                                    ),
+                                                  ),
+                                                ],
+                                              ],
                                             ),
                                           ),
                                         ],

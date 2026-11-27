@@ -190,8 +190,14 @@ class _RosterDialogState extends State<RosterDialog> {
     final entries = switch (_viewMode) {
       'confirmed' => allEntries.where((e) => e.isConfirmed).toList(),
       'cancelled' => allEntries.where((e) => e.isCancelled).toList(),
-      _ => allEntries,
-    };
+      _ => List<RosterEntry>.from(allEntries),
+    }
+      ..sort((a, b) {
+        if (a.isConfirmed != b.isConfirmed) {
+          return a.isConfirmed ? -1 : 1;
+        }
+        return a.enrolledAt.compareTo(b.enrolledAt);
+      });
 
     if (entries.isEmpty) {
       return const Center(
@@ -204,116 +210,146 @@ class _RosterDialogState extends State<RosterDialog> {
 
     return ListView.separated(
       itemCount: entries.length,
-      separatorBuilder: (_, __) => const Divider(),
+      separatorBuilder: (_, __) => const Divider(height: 1),
       itemBuilder: (context, index) {
         final entry = entries[index];
+        final orderNum = index + 1;
         final isCancelled = entry.isCancelled;
         final isBusy = _updatingEnrollmentId == entry.enrollmentId;
 
-        final (badgeText, bg, fg, icon) = isCancelled
-            ? ('已取消', SeniorTheme.dangerBg, SeniorTheme.dangerFg, Icons.cancel_outlined)
+        final (badgeText, bg, fg) = isCancelled
+            ? ('已取消', SeniorTheme.dangerBg, SeniorTheme.dangerFg)
             : entry.isAttended
-                ? ('已完成報到', SeniorTheme.availableBg, SeniorTheme.availableFg, Icons.verified_rounded)
+                ? ('已完成報到', SeniorTheme.availableBg, SeniorTheme.availableFg)
                 : entry.isNoShow
-                    ? ('未出席', SeniorTheme.fullBg, SeniorTheme.fullFg, Icons.person_off_outlined)
-                    : ('已報名', SeniorTheme.enrolledBg, SeniorTheme.enrolledFg, Icons.check_rounded);
+                    ? ('未出席', SeniorTheme.fullBg, SeniorTheme.fullFg)
+                    : ('已報名', SeniorTheme.enrolledBg, SeniorTheme.enrolledFg);
+
+        final contactLine = [
+          if (entry.phoneNumber != null && entry.phoneNumber!.isNotEmpty)
+            entry.phoneNumber!,
+          if (entry.email.isNotEmpty) entry.email,
+        ].join('  •  ');
 
         return Padding(
-          padding: const EdgeInsets.symmetric(vertical: 6),
-          child: Column(
+          padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 4),
+          child: Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  CircleAvatar(
-                    backgroundColor: bg,
-                    foregroundColor: fg,
-                    child: Icon(icon),
+              // Clean sign-up order number (#1, #2, #3...)
+              Container(
+                width: 34,
+                height: 34,
+                alignment: Alignment.center,
+                decoration: BoxDecoration(
+                  color: isCancelled
+                      ? SeniorTheme.dangerBg
+                      : SeniorTheme.background,
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(
+                    color: isCancelled
+                        ? SeniorTheme.dangerFg.withValues(alpha: 0.35)
+                        : SeniorTheme.cardBorder,
                   ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
+                ),
+                child: Text(
+                  '$orderNum',
+                  style: TextStyle(
+                    fontSize: 15,
+                    fontWeight: FontWeight.w800,
+                    color: isCancelled
+                        ? SeniorTheme.dangerFg
+                        : SeniorTheme.ink,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 4,
+                      crossAxisAlignment: WrapCrossAlignment.center,
                       children: [
-                        Wrap(
-                          spacing: 8,
-                          runSpacing: 4,
-                          crossAxisAlignment: WrapCrossAlignment.center,
-                          children: [
-                            Text(
-                              entry.displayName,
-                              style: const TextStyle(
-                                fontSize: 18,
-                                fontWeight: FontWeight.w700,
-                              ),
-                            ),
-                            Container(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 10,
-                                vertical: 3,
-                              ),
-                              decoration: BoxDecoration(
-                                color: bg,
-                                borderRadius: BorderRadius.circular(999),
-                              ),
-                              child: Text(
-                                badgeText,
-                                style: TextStyle(
-                                  fontSize: 13,
-                                  fontWeight: FontWeight.w800,
-                                  color: fg,
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 4),
                         Text(
-                          '${[
-                            if (entry.email.isNotEmpty) entry.email,
-                            if (entry.phoneNumber != null &&
-                                entry.phoneNumber!.isNotEmpty)
-                              entry.phoneNumber!,
-                          ].join("  •  ")}\n'
-                          '報名時間：${DateFormatters.fullDateTime(entry.enrolledAt)}'
-                          '${entry.attendedAt != null ? "\n報到時間：${DateFormatters.fullDateTime(entry.attendedAt!)}" : ""}'
-                          '${entry.cancelledAt != null ? "\n取消時間：${DateFormatters.fullDateTime(entry.cancelledAt!)}" : ""}',
-                          style: const TextStyle(fontSize: 14, height: 1.4),
+                          entry.displayName,
+                          style: const TextStyle(
+                            fontSize: 18,
+                            fontWeight: FontWeight.w800,
+                            color: SeniorTheme.ink,
+                          ),
+                        ),
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 10,
+                            vertical: 3,
+                          ),
+                          decoration: BoxDecoration(
+                            color: bg,
+                            borderRadius: BorderRadius.circular(999),
+                          ),
+                          child: Text(
+                            badgeText,
+                            style: TextStyle(
+                              fontSize: 13,
+                              fontWeight: FontWeight.w800,
+                              color: fg,
+                            ),
+                          ),
                         ),
                       ],
                     ),
-                  ),
-                ],
-              ),
-              if (entry.isConfirmed) ...[
-                const SizedBox(height: 10),
-                Padding(
-                  padding: const EdgeInsets.only(left: 52),
-                  child: Wrap(
-                    spacing: 8,
-                    runSpacing: 8,
-                    children: [
-                      _AttendanceChip(
-                        label: '點名報到',
-                        active: entry.isAttended,
-                        activeBg: SeniorTheme.availableBg,
-                        activeFg: SeniorTheme.availableFg,
-                        disabled: isBusy,
-                        onTap: () => _setAttendance(entry, 'attended'),
+                    const SizedBox(height: 4),
+                    if (contactLine.isNotEmpty)
+                      Text(
+                        contactLine,
+                        style: const TextStyle(
+                          fontSize: 14,
+                          fontWeight: FontWeight.w600,
+                          color: SeniorTheme.ink,
+                          height: 1.4,
+                        ),
                       ),
-                      _AttendanceChip(
-                        label: '標記未出席',
-                        active: entry.isNoShow,
-                        activeBg: SeniorTheme.fullBg,
-                        activeFg: SeniorTheme.fullFg,
-                        disabled: isBusy,
-                        onTap: () => _setAttendance(entry, 'no_show'),
+                    Text(
+                      '報名順序第 $orderNum 位・報名時間：${DateFormatters.fullDateTime(entry.enrolledAt)}'
+                      '${entry.attendedAt != null ? "\n報到時間：${DateFormatters.fullDateTime(entry.attendedAt!)}" : ""}'
+                      '${entry.cancelledAt != null ? "\n取消時間：${DateFormatters.fullDateTime(entry.cancelledAt!)}" : ""}',
+                      style: const TextStyle(
+                        fontSize: 13.5,
+                        color: SeniorTheme.inkSecondary,
+                        height: 1.4,
+                      ),
+                    ),
+                    if (entry.isConfirmed) ...[
+                      const SizedBox(height: 10),
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 8,
+                        children: [
+                          _AttendanceChip(
+                            label: '點名報到',
+                            active: entry.isAttended,
+                            activeBg: SeniorTheme.availableBg,
+                            activeFg: SeniorTheme.availableFg,
+                            disabled: isBusy,
+                            onTap: () => _setAttendance(entry, 'attended'),
+                          ),
+                          _AttendanceChip(
+                            label: '標記未出席',
+                            active: entry.isNoShow,
+                            activeBg: SeniorTheme.fullBg,
+                            activeFg: SeniorTheme.fullFg,
+                            disabled: isBusy,
+                            onTap: () => _setAttendance(entry, 'no_show'),
+                          ),
+                        ],
                       ),
                     ],
-                  ),
+                  ],
                 ),
-              ],
+              ),
             ],
           ),
         );

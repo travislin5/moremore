@@ -41,6 +41,7 @@ class CourseSession {
     required this.startTime,
     required this.endTime,
     required this.status,
+    this.note,
   });
 
   factory CourseSession.fromJson(Map<String, dynamic> json) {
@@ -50,6 +51,7 @@ class CourseSession {
       startTime: DateTime.parse(json['startTime'] as String).toUtc(),
       endTime: DateTime.parse(json['endTime'] as String).toUtc(),
       status: json['status'] as String? ?? 'scheduled',
+      note: json['note'] as String?,
     );
   }
 
@@ -58,6 +60,7 @@ class CourseSession {
   final DateTime startTime;
   final DateTime endTime;
   final String status;
+  final String? note;
 
   bool get isCancelled => status == 'cancelled';
 }

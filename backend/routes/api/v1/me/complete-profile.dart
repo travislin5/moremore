@@ -15,7 +15,6 @@ Future<Response> onRequest(RequestContext context) {
     final body = await parseJsonBody(context.request);
 
     final phoneNumber = (body['phoneNumber'] as String?) ?? '';
-    final code = (body['code'] as String?) ?? '';
     final firstName = body['firstName'] as String?;
     final lastName = body['lastName'] as String?;
     final email = body['email'] as String?;
@@ -26,7 +25,6 @@ Future<Response> onRequest(RequestContext context) {
     final updatedUser = await context.read<AuthService>().completeProfile(
           userId: authUser.id,
           rawPhone: phoneNumber,
-          code: code,
           firstName: firstName,
           lastName: lastName,
           email: email,

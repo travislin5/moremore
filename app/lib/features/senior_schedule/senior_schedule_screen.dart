@@ -27,23 +27,62 @@ class _SeniorScheduleScreenState extends State<SeniorScheduleScreen> {
   String _tab = 'upcoming'; // upcoming | history
   bool _loading = false;
   String? _error;
+  int _loadRequestId = 0;
+  String? _loadedUserId;
 
   @override
   void initState() {
     super.initState();
+    _loadedUserId = widget.auth.user?.id;
+    widget.auth.addListener(_handleAuthChanged);
     _load();
   }
 
   @override
   void didUpdateWidget(covariant SeniorScheduleScreen oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (oldWidget.auth != widget.auth) {
+      oldWidget.auth.removeListener(_handleAuthChanged);
+      widget.auth.addListener(_handleAuthChanged);
+    }
+    if (_loadedUserId != widget.auth.user?.id) {
+      _handleAuthChanged();
+      return;
+    }
     if (oldWidget.refreshSignal != widget.refreshSignal) {
       _load();
     }
   }
 
+  @override
+  void dispose() {
+    widget.auth.removeListener(_handleAuthChanged);
+    super.dispose();
+  }
+
+  void _handleAuthChanged() {
+    final nextUserId = widget.auth.user?.id;
+    if (nextUserId == _loadedUserId) return;
+    _loadedUserId = nextUserId;
+    // Invalidate any in-flight enrollment request from the previous account and
+    // wipe previous user's schedule immediately so it can never flash for a new user.
+    _loadRequestId++;
+    if (!mounted) return;
+    setState(() {
+      _items = [];
+      _tab = 'upcoming';
+      _error = null;
+      _loading = widget.auth.isAuthenticated;
+    });
+    if (widget.auth.isAuthenticated) {
+      _load();
+    }
+  }
+
   Future<void> _load() async {
-    if (!widget.auth.isAuthenticated) {
+    final requestId = ++_loadRequestId;
+    final requestUserId = widget.auth.user?.id;
+    if (!widget.auth.isAuthenticated || requestUserId == null) {
       setState(() {
         _items = [];
         _loading = false;
@@ -58,15 +97,23 @@ class _SeniorScheduleScreenState extends State<SeniorScheduleScreen> {
     });
     try {
       final list = await widget.auth.api.fetchMyEnrollments();
-      if (mounted) {
-        setState(() => _items = list);
+      if (!mounted ||
+          requestId != _loadRequestId ||
+          widget.auth.user?.id != requestUserId) {
+        return;
       }
+      setState(() => _items = list);
     } catch (e) {
-      if (mounted) {
-        setState(() => _error = e.toString());
+      if (!mounted ||
+          requestId != _loadRequestId ||
+          widget.auth.user?.id != requestUserId) {
+        return;
       }
+      setState(() => _error = e.toString());
     } finally {
-      if (mounted) {
+      if (mounted &&
+          requestId == _loadRequestId &&
+          widget.auth.user?.id == requestUserId) {
         setState(() => _loading = false);
       }
     }

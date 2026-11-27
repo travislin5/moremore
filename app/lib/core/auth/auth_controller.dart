@@ -78,40 +78,8 @@ class AuthController extends ChangeNotifier {
     await _saveSession(res);
   }
 
-  Future<PhoneCheckResult> checkPhoneRegistered(String phoneNumber) {
-    return api.checkPhoneRegistered(phoneNumber);
-  }
-
-  Future<PhoneOtpRequestResult> requestPhoneOtp(String phoneNumber) {
-    return api.requestPhoneOtp(phoneNumber);
-  }
-
-  Future<void> verifyPhoneOtp({
-    required String phoneNumber,
-    required String code,
-    String? firstName,
-    String? lastName,
-    String? email,
-    String? displayName,
-    bool privacyAccepted = false,
-    String? privacyPolicyVersion,
-  }) async {
-    final res = await api.verifyPhoneOtp(
-      phoneNumber: phoneNumber,
-      code: code,
-      firstName: firstName,
-      lastName: lastName,
-      email: email,
-      displayName: displayName,
-      privacyAccepted: privacyAccepted,
-      privacyPolicyVersion: privacyPolicyVersion,
-    );
-    await _saveSession(res);
-  }
-
   Future<void> completeProfile({
     required String phoneNumber,
-    required String code,
     String? firstName,
     String? lastName,
     String? email,
@@ -121,7 +89,6 @@ class AuthController extends ChangeNotifier {
   }) async {
     final updatedUser = await api.completeProfile(
       phoneNumber: phoneNumber,
-      code: code,
       firstName: firstName,
       lastName: lastName,
       email: email,
@@ -140,11 +107,11 @@ class AuthController extends ChangeNotifier {
     _user = null;
     _didInitialAdminRedirect = false;
     api.setToken(null);
+    notifyListeners();
     await GoogleSignInService.instance.signOut();
     final prefs = await SharedPreferences.getInstance();
     await prefs.remove(_tokenKey);
     await prefs.remove(_userKey);
-    notifyListeners();
   }
 
   Future<void> _saveSession(AuthResponse res) async {

@@ -13,7 +13,6 @@ class AppEnv {
     required this.jwtSecret,
     required this.googleClientId,
     required this.adminEmails,
-    required this.smsProvider,
     required this.lineChannelId,
     required this.lineChannelSecret,
   });
@@ -50,7 +49,6 @@ class AppEnv {
       ),
       googleClientId: read('GOOGLE_CLIENT_ID', ''),
       adminEmails: adminEmails,
-      smsProvider: read('SMS_PROVIDER', 'dev').toLowerCase(),
       lineChannelId: read('LINE_CHANNEL_ID', ''),
       lineChannelSecret: read('LINE_CHANNEL_SECRET', ''),
     );
@@ -65,13 +63,6 @@ class AppEnv {
   final String jwtSecret;
   final String googleClientId;
   final Set<String> adminEmails;
-
-  /// `'dev'` prints OTP to console & returns devCode for local testing.
-  /// Swap to `'mitake'` or `'twilio'` in production.
-  final String smsProvider;
-
   final String lineChannelId;
   final String lineChannelSecret;
-
-  bool get isDevSms => smsProvider == 'dev';
 }

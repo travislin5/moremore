@@ -77,7 +77,7 @@ Future<bool?> showPrivacyPolicyDialog(BuildContext context) {
               ),
               _PolicySection(
                 title: '六、不提供個人資料之權益影響',
-                body: '您可以自由選擇是否提供上述個人資料；惟若不提供或提供不完整，將無法完成簡訊驗證、帳號註冊、課程報名及接收上課異動通知。',
+                body: '您可以自由選擇是否提供上述個人資料；惟若不提供或提供不完整，將無法完成帳號註冊、課程報名及接收上課異動通知。',
               ),
             ],
           ),

@@ -86,7 +86,7 @@ class CourseService {
 
     final sessionsRes = await _db.execute(
       '''
-      SELECT id, session_number, start_time, end_time, status
+      SELECT id, session_number, start_time, end_time, status, note
       FROM course_sessions
       WHERE course_id = :courseId
       ORDER BY session_number ASC
@@ -138,9 +138,9 @@ class CourseService {
         await conn.execute(
           '''
           INSERT INTO course_sessions (
-            id, course_id, session_number, start_time, end_time, status
+            id, course_id, session_number, start_time, end_time, status, note
           ) VALUES (
-            :id, :courseId, :sessionNumber, :startTime, :endTime, 'scheduled'
+            :id, :courseId, :sessionNumber, :startTime, :endTime, :status, :note
           )
           ''',
           {
@@ -149,6 +149,8 @@ class CourseService {
             'sessionNumber': s.sessionNumber,
             'startTime': toMySqlUtcDateTime(s.startTime),
             'endTime': toMySqlUtcDateTime(s.endTime),
+            'status': s.status,
+            'note': s.note,
           },
         );
       }
@@ -286,9 +288,12 @@ class CourseService {
 
     final nextStatus = validated.fields['status'] as String;
     final isResubmit =
-        existing.status == 'needs_revision' && nextStatus == 'pending_review';
+        (existing.status == 'needs_revision' || existing.status == 'rejected') &&
+            nextStatus == 'pending_review';
     final nextRevision =
         isResubmit ? existing.revisionNumber + 1 : existing.revisionNumber;
+    final clearReviewNotes =
+        isResubmit || (existing.status != 'pending_review' && nextStatus == 'pending_review');
     final changes = _computeCourseDiff(existing, validated.fields);
 
     await _db.transactional((conn) async {
@@ -311,39 +316,84 @@ class CourseService {
             capacity = :capacity,
             price_twd = :priceTwd,
             status = :status,
-            revision_number = :revisionNumber
+            revision_number = :revisionNumber,
+            review_notes = CASE WHEN :clearReviewNotes = 1 THEN NULL ELSE review_notes END
         WHERE id = :id
         ''',
         {
           'id': courseId,
           ...validated.fields,
           'revisionNumber': nextRevision,
+          'clearReviewNotes': clearReviewNotes ? 1 : 0,
         },
       );
+
+      final hasExplicitSkippedDates = body.containsKey('skippedDates');
+
+      // Preserve existing per-session cancellations only if client did not send explicit skippedDates.
+      final preservedCancelled = <String, String?>{};
+      if (!hasExplicitSkippedDates) {
+        final prevSessionsRes = await conn.execute(
+          '''
+          SELECT start_time, status, note
+          FROM course_sessions
+          WHERE course_id = :courseId AND status = 'cancelled'
+          ''',
+          {'courseId': courseId},
+        );
+        for (final row in prevSessionsRes.rows) {
+          final map = row.assoc();
+          final st = map['start_time'];
+          if (st != null && st.isNotEmpty) {
+            preservedCancelled[st] = map['note'];
+          }
+        }
+      }
 
       await conn.execute(
         'DELETE FROM course_sessions WHERE course_id = :courseId',
         {'courseId': courseId},
       );
 
+      var activeSessionsCount = 0;
       for (final s in validated.sessions) {
+        final utcStart = toMySqlUtcDateTime(s.startTime);
+        final isPreservedCancelled =
+            !hasExplicitSkippedDates && preservedCancelled.containsKey(utcStart);
+        final sessionStatus =
+            isPreservedCancelled ? 'cancelled' : s.status;
+        final sessionNote =
+            isPreservedCancelled ? preservedCancelled[utcStart] : s.note;
+        if (sessionStatus == 'scheduled') {
+          activeSessionsCount++;
+        }
         await conn.execute(
           '''
           INSERT INTO course_sessions (
-            id, course_id, session_number, start_time, end_time, status
+            id, course_id, session_number, start_time, end_time, status, note
           ) VALUES (
-            :id, :courseId, :sessionNumber, :startTime, :endTime, 'scheduled'
+            :id, :courseId, :sessionNumber, :startTime, :endTime, :status, :note
           )
           ''',
           {
             'id': _uuid.v4(),
             'courseId': courseId,
             'sessionNumber': s.sessionNumber,
-            'startTime': toMySqlUtcDateTime(s.startTime),
+            'startTime': utcStart,
             'endTime': toMySqlUtcDateTime(s.endTime),
+            'status': sessionStatus,
+            'note': sessionNote,
           },
         );
       }
+
+      await conn.execute(
+        'UPDATE courses SET total_sessions = :total WHERE id = :id',
+        {
+          'total': activeSessionsCount > 0 ? activeSessionsCount : 1,
+          'id': courseId,
+        },
+      );
 
       await conn.execute(
         '''
@@ -359,6 +409,99 @@ class CourseService {
           'decision': isResubmit ? 'resubmitted' : 'edited',
           'revisionNumber': nextRevision,
           'changesJson': changes.isEmpty ? null : jsonEncode(changes),
+          'actorUserId': actorUserId,
+        },
+      );
+    });
+
+    return getCourseById(courseId);
+  }
+
+  /// Marks an individual recurring course session as `cancelled` (e.g. holiday)
+  /// or restores it to `scheduled`, keeping `courses.total_sessions` in sync
+  /// and recording an audit note in `course_review_events`.
+  Future<Course> updateSessionStatus({
+    required String courseId,
+    required String sessionId,
+    required String status,
+    required String actorUserId,
+    String? note,
+  }) async {
+    if (status != 'scheduled' && status != 'cancelled') {
+      throw const ApiException(
+        HttpStatus.badRequest,
+        'status must be "scheduled" or "cancelled".',
+      );
+    }
+
+    final existing = await getCourseById(courseId);
+    final match = existing.sessions.where((s) => s.id == sessionId).toList();
+    if (match.isEmpty) {
+      throw const ApiException(HttpStatus.notFound, '找不到此堂次紀錄。');
+    }
+    final target = match.first;
+    final trimmedNote = (note?.trim() ?? '');
+    final storedNote =
+        (status == 'cancelled' && trimmedNote.isNotEmpty) ? trimmedNote : null;
+
+    await _db.transactional((conn) async {
+      await conn.execute(
+        '''
+        UPDATE course_sessions
+        SET status = :status,
+            note = :note
+        WHERE id = :sessionId AND course_id = :courseId
+        ''',
+        {
+          'status': status,
+          'note': storedNote,
+          'sessionId': sessionId,
+          'courseId': courseId,
+        },
+      );
+
+      final countRes = await conn.execute(
+        '''
+        SELECT COUNT(*) AS active_cnt
+        FROM course_sessions
+        WHERE course_id = :courseId AND status = 'scheduled'
+        ''',
+        {'courseId': courseId},
+      );
+      final activeCnt = int.tryParse(
+            countRes.rows.first.assoc()['active_cnt'] ?? '1',
+          ) ??
+          1;
+
+      await conn.execute(
+        'UPDATE courses SET total_sessions = :total WHERE id = :id',
+        {
+          'total': activeCnt > 0 ? activeCnt : 1,
+          'id': courseId,
+        },
+      );
+
+      final localDate = target.startTime.add(const Duration(hours: 8));
+      final dateLabel =
+          '${localDate.year}-${localDate.month.toString().padLeft(2, '0')}-${localDate.day.toString().padLeft(2, '0')}';
+      final auditNote = status == 'cancelled'
+          ? '第 ${target.sessionNumber} 堂（$dateLabel）標記停課'
+              '${storedNote != null ? "：$storedNote" : ""}'
+          : '第 ${target.sessionNumber} 堂（$dateLabel）恢復正常上課';
+
+      await conn.execute(
+        '''
+        INSERT INTO course_review_events (
+          id, course_id, decision, revision_number, notes, reviewer_id
+        ) VALUES (
+          :id, :courseId, 'edited', :revisionNumber, :notes, :actorUserId
+        )
+        ''',
+        {
+          'id': _uuid.v4(),
+          'courseId': courseId,
+          'revisionNumber': existing.revisionNumber,
+          'notes': auditNote,
           'actorUserId': actorUserId,
         },
       );
@@ -414,7 +557,7 @@ class CourseService {
       FROM course_review_events r
       LEFT JOIN users u ON u.id = r.reviewer_id
       WHERE r.course_id = :courseId
-      ORDER BY r.created_at DESC
+      ORDER BY r.created_at ASC, r.revision_number ASC
       LIMIT 100
       ''',
       {'courseId': courseId},
@@ -1073,6 +1216,26 @@ class CourseService {
         throw const ApiException(HttpStatus.badRequest, '結業日期不可早於開課日期。');
       }
 
+      // Parse optional holiday / skipped dates (YYYY-MM-DD -> optional note)
+      final skippedByDate = <String, String?>{};
+      final rawSkipped = body['skippedDates'];
+      if (rawSkipped is List) {
+        for (final item in rawSkipped) {
+          if (item is String) {
+            final d = item.trim();
+            if (RegExp(r'^\d{4}-\d{2}-\d{2}$').hasMatch(d)) {
+              skippedByDate[d] = '國定假日停課';
+            }
+          } else if (item is Map) {
+            final d = (item['date']?.toString() ?? '').trim();
+            final n = (item['note']?.toString() ?? '').trim();
+            if (RegExp(r'^\d{4}-\d{2}-\d{2}$').hasMatch(d)) {
+              skippedByDate[d] = n.isNotEmpty ? n : null;
+            }
+          }
+        }
+      }
+
       var cursor = startDay;
       var num = 0;
       while (!cursor.isAfter(endDay)) {
@@ -1084,6 +1247,9 @@ class CourseService {
               '單一期課最多支援 104 堂課（約 2 年），請縮短區間。',
             );
           }
+          final isoDate =
+              '${cursor.year}-${cursor.month.toString().padLeft(2, '0')}-${cursor.day.toString().padLeft(2, '0')}';
+          final isSkipped = skippedByDate.containsKey(isoDate);
           final localSessionStart = DateTime.utc(
             cursor.year,
             cursor.month,
@@ -1097,6 +1263,8 @@ class CourseService {
               sessionNumber: num,
               startTime: utcSessionStart,
               endTime: utcSessionStart.add(duration),
+              status: isSkipped ? 'cancelled' : 'scheduled',
+              note: isSkipped ? skippedByDate[isoDate] : null,
             ),
           );
         }
@@ -1107,6 +1275,15 @@ class CourseService {
         throw const ApiException(
           HttpStatus.badRequest,
           '在開課與結業日期區間內，找不到符合所選星期的上課日。',
+        );
+      }
+
+      final activeCount =
+          sessions.where((s) => s.status == 'scheduled').length;
+      if (activeCount <= 0) {
+        throw const ApiException(
+          HttpStatus.badRequest,
+          '至少須保留 1 堂正常上課日期，不可將所有堂次皆設為停課。',
         );
       }
 
@@ -1122,6 +1299,9 @@ class CourseService {
         ),
       );
     }
+
+    final activeTotalSessions =
+        sessions.where((s) => s.status == 'scheduled').length;
 
     return _ValidatedCourse(
       fields: {
@@ -1139,7 +1319,7 @@ class CourseService {
         'scheduleType': scheduleType,
         'recurrenceDays': recurrenceDaysStr,
         'seriesEndDate': seriesEndDateStr,
-        'totalSessions': sessions.length,
+        'totalSessions': activeTotalSessions > 0 ? activeTotalSessions : 1,
         'capacity': capacity,
         'priceTwd': priceTwd,
         'status': status,
@@ -1154,11 +1334,15 @@ class _PlannedSession {
     required this.sessionNumber,
     required this.startTime,
     required this.endTime,
+    this.status = 'scheduled',
+    this.note,
   });
 
   final int sessionNumber;
   final DateTime startTime;
   final DateTime endTime;
+  final String status;
+  final String? note;
 }
 
 class _ValidatedCourse {
