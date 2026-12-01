@@ -6,16 +6,24 @@ BACKEND_DIR="$ROOT_DIR/backend"
 APP_DIR="$ROOT_DIR/app"
 BACKEND_LOG="/tmp/senior_course_backend.log"
 BACKEND_PID=""
+STARTED_BACKEND=0
 
 export PATH="$HOME/.pub-cache/bin:$PATH"
 
 cleanup() {
-  if [[ -n "$BACKEND_PID" ]] && kill -0 "$BACKEND_PID" 2>/dev/null; then
+  if [[ "$STARTED_BACKEND" -eq 1 ]]; then
     echo ""
-    echo "Stopping backend server (PID $BACKEND_PID)..."
-    kill "$BACKEND_PID" 2>/dev/null || true
-    pkill -P "$BACKEND_PID" 2>/dev/null || true
-    wait "$BACKEND_PID" 2>/dev/null || true
+    echo "Stopping backend server..."
+    if [[ -n "$BACKEND_PID" ]] && kill -0 "$BACKEND_PID" 2>/dev/null; then
+      pkill -P "$BACKEND_PID" 2>/dev/null || true
+      kill "$BACKEND_PID" 2>/dev/null || true
+    fi
+    if command -v lsof >/dev/null 2>&1; then
+      PORT_PIDS=$(lsof -iTCP:8080 -sTCP:LISTEN -t 2>/dev/null || true)
+      if [[ -n "$PORT_PIDS" ]]; then
+        kill $PORT_PIDS 2>/dev/null || true
+      fi
+    fi
   fi
 }
 trap cleanup EXIT INT TERM
@@ -52,7 +60,13 @@ if command -v lsof >/dev/null 2>&1 && lsof -iTCP:8080 -sTCP:LISTEN -t >/dev/null
 else
   echo "[3/3] Starting Dart Frog backend on http://localhost:8080 ..."
   : > "$BACKEND_LOG"
-  (cd "$BACKEND_DIR" && dart_frog dev >"$BACKEND_LOG" 2>&1) &
+  STARTED_BACKEND=1
+  # Allocate a pseudo-TTY via `script` so dart_frog dev's stdin.echoMode check succeeds in background.
+  if [[ "$(uname -s)" == "Darwin" ]]; then
+    (cd "$BACKEND_DIR" && sleep 86400 | script -q /dev/null dart_frog dev >"$BACKEND_LOG" 2>&1) &
+  else
+    (cd "$BACKEND_DIR" && sleep 86400 | script -q -c "dart_frog dev" /dev/null >"$BACKEND_LOG" 2>&1) &
+  fi
   BACKEND_PID=$!
 
   READY=0
