@@ -20,7 +20,45 @@ Dev Laptop (macOS / Windows)                     MySQL 8.0 (Docker — Local or 
 
 ---
 
-## How to Clone & Run on Any Laptop
+## Quick Start (1-Command Local Launcher)
+
+Once **Flutter**, **Tailscale** (connected to the shared N100 DB), and `backend/.env` are in place:
+
+```bash
+git clone https://github.com/travislin5/moremore.git senior_course_platform
+cd senior_course_platform
+# Place the shared backend/.env file inside backend/
+make dev
+```
+
+### Available `make` Commands
+| Command | What It Runs |
+|---|---|
+| `make app` | Start **Frontend only** (`app/`, Flutter Web on `http://localhost:3000`) |
+| `make backend` | Start **Backend API only** (`backend/`, Dart Frog on `http://localhost:8080`) |
+| `make db` | Start **Local MySQL 8.0** (`database/`, Docker on `:3306`) |
+| `make db-stop` | Stop local Docker MySQL |
+| `make dev` | Start **Backend + Frontend** together (hot reload + clean exit) |
+| `make doctor` | Check tools, `.env` files, and database connectivity |
+
+---
+
+## Git Branching Workflow
+
+All 3 folders (`app/`, `backend/`, `database/`) live on every branch so anyone can run the full stack locally:
+
+| Branch | Purpose |
+|---|---|
+| `main` | Integrated, always-working source of truth |
+| `frontend` | `app/` UI/UX work — merge into `main` via PR when ready |
+| `backend` | `backend/` API work — merge into `main` via PR when ready |
+| `database` | `database/` schema & migration SQL — merge into `main` first |
+
+> Tip: Before starting new work on your branch, sync the latest integrated code with `git pull origin main` (or `git merge main`).
+
+---
+
+## How to Clone & Run on Any Laptop (Manual Setup)
 
 ### Prerequisites
 Install these 4 tools on your laptop:
