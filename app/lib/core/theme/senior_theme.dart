@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:google_fonts/google_fonts.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 /// Persists the senior's preferred in-app text size (標準 / 較大 / 最大).
@@ -126,85 +127,96 @@ class SeniorTheme {
       onError: Colors.white,
     );
 
+    const baseTextTheme = TextTheme(
+      headlineLarge: TextStyle(
+        fontSize: 28,
+        fontWeight: FontWeight.w700,
+        color: ink,
+        letterSpacing: 0.3,
+        height: 1.32,
+      ),
+      headlineMedium: TextStyle(
+        fontSize: 24,
+        fontWeight: FontWeight.w700,
+        color: ink,
+        letterSpacing: 0.25,
+        height: 1.35,
+      ),
+      headlineSmall: TextStyle(
+        fontSize: 20,
+        fontWeight: FontWeight.w700,
+        color: ink,
+        letterSpacing: 0.2,
+        height: 1.38,
+      ),
+      titleLarge: TextStyle(
+        fontSize: 19,
+        fontWeight: FontWeight.w700,
+        color: ink,
+        letterSpacing: 0.2,
+        height: 1.4,
+      ),
+      titleMedium: TextStyle(
+        fontSize: 17.5,
+        fontWeight: FontWeight.w600,
+        color: ink,
+        letterSpacing: 0.15,
+        height: 1.42,
+      ),
+      bodyLarge: TextStyle(
+        fontSize: 17.5,
+        fontWeight: FontWeight.w400,
+        color: ink,
+        letterSpacing: 0.2,
+        height: 1.6,
+      ),
+      bodyMedium: TextStyle(
+        fontSize: 16,
+        fontWeight: FontWeight.w400,
+        color: inkSecondary,
+        letterSpacing: 0.15,
+        height: 1.5,
+      ),
+      labelLarge: TextStyle(
+        fontSize: 17,
+        fontWeight: FontWeight.w600,
+        letterSpacing: 0.2,
+      ),
+    );
+
+    final notoTextTheme = GoogleFonts.notoSansTcTextTheme(baseTextTheme);
+    final notoFontFamily = GoogleFonts.notoSansTc().fontFamily;
+
     return ThemeData(
       useMaterial3: true,
       colorScheme: colorScheme,
+      fontFamily: notoFontFamily,
       scaffoldBackgroundColor: background,
-      appBarTheme: const AppBarTheme(
+      appBarTheme: AppBarTheme(
         backgroundColor: surface,
         foregroundColor: ink,
         elevation: 0,
         scrolledUnderElevation: 0.5,
         centerTitle: false,
-        titleTextStyle: TextStyle(
-          fontSize: 24,
-          fontWeight: FontWeight.w700,
-          color: ink,
-          letterSpacing: -0.2,
-        ),
-      ),
-      textTheme: const TextTheme(
-        headlineLarge: TextStyle(
-          fontSize: 30,
-          fontWeight: FontWeight.w800,
-          color: ink,
-          letterSpacing: -0.4,
-          height: 1.25,
-        ),
-        headlineMedium: TextStyle(
-          fontSize: 26,
-          fontWeight: FontWeight.w700,
-          color: ink,
-          letterSpacing: -0.3,
-          height: 1.3,
-        ),
-        headlineSmall: TextStyle(
-          fontSize: 22,
-          fontWeight: FontWeight.w700,
-          color: ink,
-          letterSpacing: -0.2,
-          height: 1.35,
-        ),
-        titleLarge: TextStyle(
+        titleTextStyle: GoogleFonts.notoSansTc(
           fontSize: 21,
           fontWeight: FontWeight.w700,
           color: ink,
-          height: 1.35,
-        ),
-        titleMedium: TextStyle(
-          fontSize: 19,
-          fontWeight: FontWeight.w600,
-          color: ink,
-          height: 1.4,
-        ),
-        bodyLarge: TextStyle(
-          fontSize: 19,
-          fontWeight: FontWeight.w400,
-          color: ink,
-          height: 1.45,
-        ),
-        bodyMedium: TextStyle(
-          fontSize: 17,
-          fontWeight: FontWeight.w400,
-          color: inkSecondary,
-          height: 1.45,
-        ),
-        labelLarge: TextStyle(
-          fontSize: 19,
-          fontWeight: FontWeight.w700,
-          letterSpacing: -0.1,
+          letterSpacing: 0.3,
         ),
       ),
+      textTheme: notoTextTheme,
       elevatedButtonTheme: ElevatedButtonThemeData(
         style: ElevatedButton.styleFrom(
           backgroundColor: primary,
           foregroundColor: Colors.white,
           elevation: 0,
-          minimumSize: const Size(120, 56),
-          padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 14),
-          textStyle: const TextStyle(
-            fontSize: 19,
-            fontWeight: FontWeight.w700,
+          minimumSize: const Size(120, 52),
+          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 13),
+          textStyle: GoogleFonts.notoSansTc(
+            fontSize: 17,
+            fontWeight: FontWeight.w600,
+            letterSpacing: 0.3,
           ),
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(14),
@@ -215,12 +227,13 @@ class SeniorTheme {
         style: OutlinedButton.styleFrom(
           foregroundColor: primary,
           backgroundColor: surface,
-          minimumSize: const Size(120, 56),
-          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
-          side: const BorderSide(color: border, width: 1.4),
-          textStyle: const TextStyle(
-            fontSize: 18,
+          minimumSize: const Size(120, 52),
+          padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 13),
+          side: const BorderSide(color: border, width: 1.3),
+          textStyle: GoogleFonts.notoSansTc(
+            fontSize: 16.5,
             fontWeight: FontWeight.w600,
+            letterSpacing: 0.2,
           ),
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(14),
@@ -229,18 +242,22 @@ class SeniorTheme {
       ),
       cardTheme: CardThemeData(
         color: surface,
-        elevation: 0,
+        elevation: 1.5,
+        shadowColor: const Color(0x140F172A),
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(16),
-          side: const BorderSide(color: border, width: 0.8),
+          borderRadius: BorderRadius.circular(18),
+          side: const BorderSide(color: border, width: 0.9),
         ),
       ),
       inputDecorationTheme: InputDecorationTheme(
         filled: true,
         fillColor: surface,
         contentPadding:
-            const EdgeInsets.symmetric(horizontal: 16, vertical: 15),
-        labelStyle: const TextStyle(fontSize: 17, color: inkSecondary),
+            const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+        labelStyle: GoogleFonts.notoSansTc(
+          fontSize: 16,
+          color: inkSecondary,
+        ),
         border: OutlineInputBorder(
           borderRadius: BorderRadius.circular(12),
           borderSide: const BorderSide(color: cardBorder, width: 1),
@@ -251,25 +268,26 @@ class SeniorTheme {
         ),
         focusedBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(12),
-          borderSide: const BorderSide(color: primary, width: 2),
+          borderSide: const BorderSide(color: primary, width: 1.8),
         ),
       ),
       navigationBarTheme: NavigationBarThemeData(
-        height: 78,
-        backgroundColor: const Color(0xF5FFFFFF),
+        height: 76,
+        backgroundColor: const Color(0xFAFFFFFF),
         indicatorColor: primarySoft,
         labelTextStyle: WidgetStateProperty.resolveWith((states) {
           final selected = states.contains(WidgetState.selected);
-          return TextStyle(
-            fontSize: 17,
+          return GoogleFonts.notoSansTc(
+            fontSize: 15.5,
             fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
             color: selected ? primary : inkSecondary,
+            letterSpacing: 0.2,
           );
         }),
         iconTheme: WidgetStateProperty.resolveWith((states) {
           final selected = states.contains(WidgetState.selected);
           return IconThemeData(
-            size: 28,
+            size: 26,
             color: selected ? primary : inkSecondary,
           );
         }),

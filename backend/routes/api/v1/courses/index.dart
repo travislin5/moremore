@@ -14,6 +14,7 @@ Future<Response> onRequest(RequestContext context) {
       case HttpMethod.get:
         final query = context.request.uri.queryParameters;
         final category = query['category'];
+        final sort = query['sort'] ?? 'recommended';
         final wantsAll = query['includeAll'] == 'true';
         final authUser = context.read<AuthUser?>();
         final includeAll = wantsAll && (authUser?.isVendorAdmin ?? false);
@@ -22,6 +23,7 @@ Future<Response> onRequest(RequestContext context) {
           category: category,
           userId: authUser?.id,
           includeAll: includeAll,
+          sort: sort,
         );
         return jsonOk(courses.map((c) => c.toJson()).toList());
 

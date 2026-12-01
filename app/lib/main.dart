@@ -4,7 +4,9 @@ import 'package:senior_course_app/core/auth/auth_controller.dart';
 import 'package:senior_course_app/core/theme/senior_theme.dart';
 import 'package:senior_course_app/features/auth/login_screen.dart';
 import 'package:senior_course_app/features/senior_catalog/senior_home_shell.dart';
+import 'package:senior_course_app/features/senior_detail/senior_course_detail_screen.dart';
 import 'package:senior_course_app/features/vendor_admin/vendor_dashboard_screen.dart';
+import 'package:senior_course_app/models/course.dart';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
@@ -27,6 +29,50 @@ class SeniorCourseApp extends StatelessWidget {
 
   final AuthController auth;
   final FontScaleController? fontScale;
+
+  Route<dynamic> _buildRoute(
+    RouteSettings settings,
+    FontScaleController scaleCtrl,
+  ) {
+    final name = settings.name ?? '/';
+    final uri = Uri.tryParse(name);
+    final path = uri?.path ?? name;
+
+    if (path == '/admin' || path.startsWith('/admin/')) {
+      return MaterialPageRoute<void>(
+        settings: settings,
+        builder: (_) => _AdminRouteGate(
+          auth: auth,
+          fontScale: scaleCtrl,
+        ),
+      );
+    }
+
+    if (path.startsWith('/courses/')) {
+      final rawId = path.substring('/courses/'.length);
+      final courseId = rawId.split('/').first.trim();
+      if (courseId.isNotEmpty) {
+        final initialCourse =
+            settings.arguments is Course ? settings.arguments as Course : null;
+        return MaterialPageRoute<bool>(
+          settings: settings,
+          builder: (_) => _CourseDetailRouteGate(
+            auth: auth,
+            courseId: courseId,
+            initialCourse: initialCourse,
+          ),
+        );
+      }
+    }
+
+    return MaterialPageRoute<void>(
+      settings: settings,
+      builder: (_) => _PublicRouteGate(
+        auth: auth,
+        fontScale: scaleCtrl,
+      ),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -52,27 +98,12 @@ class SeniorCourseApp extends StatelessWidget {
               child: child ?? const SizedBox.shrink(),
             );
           },
-          onGenerateRoute: (settings) {
-            final name = settings.name ?? '/';
-
-            if (name == '/admin' || name.startsWith('/admin/')) {
-              return MaterialPageRoute<void>(
-                settings: settings,
-                builder: (_) => _AdminRouteGate(
-                  auth: auth,
-                  fontScale: scaleCtrl,
-                ),
-              );
-            }
-
-            return MaterialPageRoute<void>(
-              settings: settings,
-              builder: (_) => _PublicRouteGate(
-                auth: auth,
-                fontScale: scaleCtrl,
-              ),
-            );
-          },
+          // Build only the exact deep-linked route on startup so Flutter does NOT
+          // silently mount `/` (and trigger admin auto-redirect) underneath `/courses/:id`.
+          onGenerateInitialRoutes: (initialRoute) => [
+            _buildRoute(RouteSettings(name: initialRoute), scaleCtrl),
+          ],
+          onGenerateRoute: (settings) => _buildRoute(settings, scaleCtrl),
         );
       },
     );
@@ -142,6 +173,38 @@ class _AdminRouteGate extends StatelessWidget {
         }
         auth.markInitialAdminRedirectDone();
         return VendorDashboardScreen(auth: auth);
+      },
+    );
+  }
+}
+
+class _CourseDetailRouteGate extends StatelessWidget {
+  const _CourseDetailRouteGate({
+    required this.auth,
+    required this.courseId,
+    this.initialCourse,
+  });
+
+  final AuthController auth;
+  final String courseId;
+  final Course? initialCourse;
+
+  @override
+  Widget build(BuildContext context) {
+    return ListenableBuilder(
+      listenable: auth,
+      builder: (context, _) {
+        if (!auth.isInitialized) {
+          return const Scaffold(
+            body: Center(child: CircularProgressIndicator()),
+          );
+        }
+        auth.markInitialAdminRedirectDone();
+        return SeniorCourseDetailScreen(
+          auth: auth,
+          courseId: courseId,
+          initialCourse: initialCourse,
+        );
       },
     );
   }

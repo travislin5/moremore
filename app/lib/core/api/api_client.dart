@@ -181,12 +181,16 @@ class ApiClient {
 
   Future<List<Course>> fetchCourses({
     String? category,
+    String? sort,
     bool includeAll = false,
   }) {
     return _safeCall(() async {
       final query = <String, String>{};
       if (category != null && category.isNotEmpty && category != '全部') {
         query['category'] = category;
+      }
+      if (sort != null && sort.isNotEmpty) {
+        query['sort'] = sort;
       }
       if (includeAll) {
         query['includeAll'] = 'true';

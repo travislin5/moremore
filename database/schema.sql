@@ -67,6 +67,7 @@ CREATE TABLE IF NOT EXISTS courses (
     capacity INT NOT NULL DEFAULT 20,
     enrolled_count INT NOT NULL DEFAULT 0,
     price_twd INT NOT NULL DEFAULT 0,
+    is_featured BOOLEAN NOT NULL DEFAULT FALSE,
     status ENUM('draft', 'pending_review', 'needs_revision', 'published', 'rejected', 'cancelled') NOT NULL DEFAULT 'pending_review',
     revision_number INT NOT NULL DEFAULT 1,
     review_notes TEXT NULL,
@@ -83,6 +84,7 @@ CREATE TABLE IF NOT EXISTS courses (
     CONSTRAINT fk_course_created_by FOREIGN KEY (created_by) REFERENCES users(id) ON DELETE SET NULL,
     CONSTRAINT fk_course_verified_by FOREIGN KEY (verified_by) REFERENCES users(id) ON DELETE SET NULL,
     INDEX idx_status_start_time (status, start_time),
+    INDEX idx_status_featured_start (status, is_featured, start_time),
     INDEX idx_category_status (category, status)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 

@@ -115,6 +115,7 @@ class Course {
     required this.enrolledCount,
     required this.priceTwd,
     required this.status,
+    this.isFeatured = false,
     this.revisionNumber = 1,
     this.seriesEndDate,
     this.reviewNotes,
@@ -122,6 +123,7 @@ class Course {
     this.createdBy,
     this.verifiedBy,
     this.verifiedAt,
+    this.createdAt,
     this.myEnrollmentStatus,
     this.sessions = const [],
   });
@@ -162,6 +164,7 @@ class Course {
       capacity: int.tryParse(row['capacity'] ?? '0') ?? 0,
       enrolledCount: int.tryParse(row['enrolled_count'] ?? '0') ?? 0,
       priceTwd: int.tryParse(row['price_twd'] ?? '0') ?? 0,
+      isFeatured: parseMySqlBool(row['is_featured']),
       status: row['status'] ?? 'pending_review',
       revisionNumber: int.tryParse(row['revision_number'] ?? '1') ?? 1,
       reviewNotes: row['review_notes'],
@@ -169,6 +172,9 @@ class Course {
       verifiedBy: row['verified_by'],
       verifiedAt: row['verified_at'] != null
           ? parseUtcDateTime(row['verified_at']!)
+          : null,
+      createdAt: row['created_at'] != null
+          ? parseUtcDateTime(row['created_at']!)
           : null,
       myEnrollmentStatus: row['my_enrollment_status'],
       sessions: sessions,
@@ -192,12 +198,14 @@ class Course {
   final int capacity;
   final int enrolledCount;
   final int priceTwd;
+  final bool isFeatured;
   final String status;
   final int revisionNumber;
   final String? reviewNotes;
   final String? createdBy;
   final String? verifiedBy;
   final DateTime? verifiedAt;
+  final DateTime? createdAt;
   final String? myEnrollmentStatus;
   final List<CourseSession> sessions;
 
@@ -223,12 +231,14 @@ class Course {
         'enrolledCount': enrolledCount,
         'remainingSeats': remainingSeats,
         'priceTwd': priceTwd,
+        'isFeatured': isFeatured,
         'status': status,
         'revisionNumber': revisionNumber,
         'reviewNotes': reviewNotes,
         'createdBy': createdBy,
         'verifiedBy': verifiedBy,
         'verifiedAt': verifiedAt?.toIso8601String(),
+        if (createdAt != null) 'createdAt': createdAt!.toIso8601String(),
         'myEnrollmentStatus': myEnrollmentStatus,
         if (sessions.isNotEmpty)
           'sessions': sessions.map((s) => s.toJson()).toList(),

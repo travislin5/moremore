@@ -200,40 +200,44 @@ class _SeniorScheduleScreenState extends State<SeniorScheduleScreen> {
   Widget build(BuildContext context) {
     if (!widget.auth.isAuthenticated) {
       return Center(
-        child: Padding(
-          padding: const EdgeInsets.all(28),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              const Icon(
-                Icons.event_note_rounded,
-                size: 72,
-                color: SeniorTheme.primary,
-              ),
-              const SizedBox(height: 16),
-              const Text(
-                '登入查看我的課',
-                textAlign: TextAlign.center,
-                style: TextStyle(
-                  fontSize: 26,
-                  fontWeight: FontWeight.w900,
-                  color: SeniorTheme.ink,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 460),
+          child: Padding(
+            padding: const EdgeInsets.all(28),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                const Icon(
+                  Icons.event_note_rounded,
+                  size: 72,
+                  color: SeniorTheme.primary,
                 ),
-              ),
-              const SizedBox(height: 10),
-              const Text(
-                '登入後可看已報名的上課時間',
-                textAlign: TextAlign.center,
-                style: TextStyle(fontSize: 19, color: SeniorTheme.inkSecondary),
-              ),
-              const SizedBox(height: 24),
-              ElevatedButton.icon(
-                onPressed: widget.onRequestLogin,
-                icon: const Icon(Icons.login_rounded, size: 28),
-                label: const Text('前往登入'),
-              ),
-            ],
+                const SizedBox(height: 16),
+                const Text(
+                  '登入查看我的課',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    fontSize: 26,
+                    fontWeight: FontWeight.w900,
+                    color: SeniorTheme.ink,
+                  ),
+                ),
+                const SizedBox(height: 10),
+                const Text(
+                  '登入後可看已報名的上課時間',
+                  textAlign: TextAlign.center,
+                  style:
+                      TextStyle(fontSize: 19, color: SeniorTheme.inkSecondary),
+                ),
+                const SizedBox(height: 24),
+                ElevatedButton.icon(
+                  onPressed: widget.onRequestLogin,
+                  icon: const Icon(Icons.login_rounded, size: 28),
+                  label: const Text('前往登入'),
+                ),
+              ],
+            ),
           ),
         ),
       );
@@ -245,36 +249,61 @@ class _SeniorScheduleScreenState extends State<SeniorScheduleScreen> {
 
     final visibleItems = _tab == 'upcoming' ? upcoming : history;
 
-    return Column(
-      children: [
-        // Static 2-tab switcher (no shifting checkmarks!)
-        Container(
-          width: double.infinity,
-          color: SeniorTheme.surface,
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-          child: Row(
-            children: [
-              Expanded(
-                child: _ScheduleTabButton(
-                  label: '即將上課 (${upcoming.length})',
-                  selected: _tab == 'upcoming',
-                  onTap: () => setState(() => _tab = 'upcoming'),
-                ),
+    return Center(
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 760),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 20, 20, 12),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text(
+                    '我的課程',
+                    style: TextStyle(
+                      fontSize: 27,
+                      fontWeight: FontWeight.w900,
+                      color: SeniorTheme.ink,
+                      height: 1.2,
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+                  const Text(
+                    '查看即將上課時間與學習紀錄',
+                    style: TextStyle(
+                      fontSize: 17,
+                      color: SeniorTheme.inkSecondary,
+                    ),
+                  ),
+                  const SizedBox(height: 14),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: _ScheduleTabButton(
+                          label: '即將上課 (${upcoming.length})',
+                          selected: _tab == 'upcoming',
+                          onTap: () => setState(() => _tab = 'upcoming'),
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: _ScheduleTabButton(
+                          label: '歷史紀錄 (${history.length})',
+                          selected: _tab == 'history',
+                          onTap: () => setState(() => _tab = 'history'),
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
               ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: _ScheduleTabButton(
-                  label: '歷史紀錄 (${history.length})',
-                  selected: _tab == 'history',
-                  onTap: () => setState(() => _tab = 'history'),
-                ),
-              ),
-            ],
-          ),
+            ),
+            Expanded(child: _buildListBody(visibleItems)),
+          ],
         ),
-        const Divider(height: 1, color: SeniorTheme.border),
-        Expanded(child: _buildListBody(visibleItems)),
-      ],
+      ),
     );
   }
 

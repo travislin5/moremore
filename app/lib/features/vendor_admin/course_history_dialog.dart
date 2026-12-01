@@ -27,6 +27,7 @@ class _CourseHistoryDialogState extends State<CourseHistoryDialog> {
     'isOnline': '線上課程',
     'capacity': '名額上限',
     'priceTwd': '費用 NT\$',
+    'isFeatured': '精選推薦',
     'scheduleType': '上課頻率',
     'recurrenceDays': '每週星期',
     'seriesEndDate': '結業日期',

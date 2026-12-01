@@ -17,6 +17,7 @@ class CourseService {
     String? category,
     String? userId,
     bool includeAll = false,
+    String sort = 'recommended',
   }) async {
     final whereClauses = <String>[];
     final params = <String, dynamic>{};
@@ -55,7 +56,140 @@ class CourseService {
       params,
     );
 
-    return result.rows.map((r) => Course.fromRow(r.assoc())).toList();
+    final courses = result.rows.map((r) => Course.fromRow(r.assoc())).toList();
+    if (includeAll || courses.length <= 1) {
+      return courses;
+    }
+
+    // Personalization signal: categories this senior enrolled in previously.
+    final categoryAffinity = <String, int>{};
+    if (userId != null && userId.isNotEmpty) {
+      final affRes = await _db.execute(
+        '''
+        SELECT c.category, COUNT(*) AS cnt
+        FROM enrollments e
+        INNER JOIN courses c ON c.id = e.course_id
+        WHERE e.user_id = :userId
+        GROUP BY c.category
+        ''',
+        {'userId': userId},
+      );
+      for (final row in affRes.rows) {
+        final map = row.assoc();
+        final cat = map['category'];
+        final cnt = int.tryParse(map['cnt'] ?? '0') ?? 0;
+        if (cat != null && cat.isNotEmpty && cnt > 0) {
+          categoryAffinity[cat] = cnt;
+        }
+      }
+    }
+
+    return _rankPublicCourses(
+      courses,
+      sort: sort,
+      categoryAffinity: categoryAffinity,
+    );
+  }
+
+  /// Smart ranking engine combining MasterClass editorial curation, Eventbrite/
+  /// ClassPass availability + urgency, and lightweight enrollment affinity.
+  List<Course> _rankPublicCourses(
+    List<Course> courses, {
+    required String sort,
+    required Map<String, int> categoryAffinity,
+  }) {
+    final nowUtc = DateTime.now().toUtc();
+    final mode = const ['recommended', 'soonest', 'popular', 'free_first']
+            .contains(sort)
+        ? sort
+        : 'recommended';
+
+    int availabilityTier(Course c) {
+      final isEnrolled = c.myEnrollmentStatus == 'confirmed';
+      final isFull = c.remainingSeats <= 0;
+      if (!isFull && !isEnrolled) return 0; // Open & discoverable first
+      if (isEnrolled) return 1; // Already in "我的課"
+      return 2; // Full classes pushed to the bottom
+    }
+
+    double recommendedScore(Course c) {
+      var score = 0.0;
+
+      // 1. Editorial Spotlight (Admin Featured)
+      if (c.isFeatured) {
+        score += 100.0;
+      }
+
+      // 2. Personal Category Affinity (past/current enrollments)
+      final pastCount = categoryAffinity[c.category] ?? 0;
+      if (pastCount > 0) {
+        score += (pastCount * 15).clamp(0, 30).toDouble();
+      }
+
+      // 3. Urgency / Time Decay (fill imminent seats before class begins)
+      final daysUntilStart = c.startTime.difference(nowUtc).inHours / 24.0;
+      if (daysUntilStart >= -1 && daysUntilStart <= 3) {
+        score += 28.0;
+      } else if (daysUntilStart <= 7) {
+        score += 22.0;
+      } else if (daysUntilStart <= 14) {
+        score += 14.0;
+      } else if (daysUntilStart <= 30) {
+        score += 6.0;
+      }
+
+      // 4. Popularity & Scarcity Momentum
+      if (c.capacity > 0) {
+        final fillRatio = (c.enrolledCount / c.capacity).clamp(0.0, 1.0);
+        score += fillRatio * 20.0;
+      }
+      if (c.remainingSeats > 0 && c.remainingSeats <= 3) {
+        score += 8.0;
+      }
+
+      // 5. Freshness Boost (newly published / verified within 7 days)
+      final freshAnchor = c.verifiedAt ?? c.createdAt;
+      if (freshAnchor != null && nowUtc.difference(freshAnchor).inDays <= 7) {
+        score += 10.0;
+      }
+
+      return score;
+    }
+
+    final ranked = List<Course>.from(courses);
+    ranked.sort((a, b) {
+      if (mode == 'recommended') {
+        final tierCmp = availabilityTier(a).compareTo(availabilityTier(b));
+        if (tierCmp != 0) return tierCmp;
+        final scoreCmp = recommendedScore(b).compareTo(recommendedScore(a));
+        if (scoreCmp != 0) return scoreCmp;
+        return a.startTime.compareTo(b.startTime);
+      }
+
+      // For explicit user sort modes, still keep Full courses below open ones.
+      final aFull = a.remainingSeats <= 0 ? 1 : 0;
+      final bFull = b.remainingSeats <= 0 ? 1 : 0;
+      if (aFull != bFull) return aFull.compareTo(bFull);
+
+      if (mode == 'soonest') {
+        return a.startTime.compareTo(b.startTime);
+      }
+      if (mode == 'popular') {
+        final aRatio = a.capacity > 0 ? a.enrolledCount / a.capacity : 0.0;
+        final bRatio = b.capacity > 0 ? b.enrolledCount / b.capacity : 0.0;
+        final ratioCmp = bRatio.compareTo(aRatio);
+        if (ratioCmp != 0) return ratioCmp;
+        final cntCmp = b.enrolledCount.compareTo(a.enrolledCount);
+        if (cntCmp != 0) return cntCmp;
+        return a.startTime.compareTo(b.startTime);
+      }
+      // free_first
+      final priceCmp = a.priceTwd.compareTo(b.priceTwd);
+      if (priceCmp != 0) return priceCmp;
+      return a.startTime.compareTo(b.startTime);
+    });
+
+    return ranked;
   }
 
   Future<Course> getCourseById(String courseId, {String? userId}) async {
@@ -118,12 +252,12 @@ class CourseService {
           id, title, description, category, instructor_name, cover_image_url,
           location_or_link, is_online, start_time, end_time,
           schedule_type, recurrence_days, series_end_date, total_sessions,
-          capacity, price_twd, status, created_by
+          capacity, price_twd, is_featured, status, created_by
         ) VALUES (
           :id, :title, :description, :category, :instructorName, :coverImageUrl,
           :locationOrLink, :isOnline, :startTime, :endTime,
           :scheduleType, :recurrenceDays, :seriesEndDate, :totalSessions,
-          :capacity, :priceTwd, :status, :createdBy
+          :capacity, :priceTwd, :isFeatured, :status, :createdBy
         )
         ''',
         {
@@ -315,6 +449,7 @@ class CourseService {
             total_sessions = :totalSessions,
             capacity = :capacity,
             price_twd = :priceTwd,
+            is_featured = :isFeatured,
             status = :status,
             revision_number = :revisionNumber,
             review_notes = CASE WHEN :clearReviewNotes = 1 THEN NULL ELSE review_notes END
@@ -586,6 +721,7 @@ class CourseService {
     check('isOnline', existing.isOnline, (next['isOnline'] as int) == 1);
     check('capacity', existing.capacity, next['capacity']);
     check('priceTwd', existing.priceTwd, next['priceTwd']);
+    check('isFeatured', existing.isFeatured, (next['isFeatured'] as int) == 1);
     check('scheduleType', existing.scheduleType, next['scheduleType']);
     check(
       'recurrenceDays',
@@ -1083,6 +1219,9 @@ class CourseService {
         '';
     final isOnline =
         body['isOnline'] is bool ? body['isOnline'] as bool : (existing?.isOnline ?? false);
+    final isFeatured = body['isFeatured'] is bool
+        ? body['isFeatured'] as bool
+        : (existing?.isFeatured ?? false);
     final rawStatus = (body['status'] as String?)?.trim();
     final status = rawStatus ??
         (existing != null && existing.status == 'needs_revision'
@@ -1322,6 +1461,7 @@ class CourseService {
         'totalSessions': activeTotalSessions > 0 ? activeTotalSessions : 1,
         'capacity': capacity,
         'priceTwd': priceTwd,
+        'isFeatured': isFeatured ? 1 : 0,
         'status': status,
       },
       sessions: sessions,

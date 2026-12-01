@@ -83,6 +83,7 @@ class Course {
     required this.enrolledCount,
     required this.priceTwd,
     required this.status,
+    this.isFeatured = false,
     this.revisionNumber = 1,
     this.seriesEndDate,
     this.reviewNotes,
@@ -126,6 +127,7 @@ class Course {
       capacity: (json['capacity'] as num?)?.toInt() ?? 0,
       enrolledCount: (json['enrolledCount'] as num?)?.toInt() ?? 0,
       priceTwd: (json['priceTwd'] as num?)?.toInt() ?? 0,
+      isFeatured: json['isFeatured'] as bool? ?? false,
       status: json['status'] as String? ?? 'pending_review',
       revisionNumber: (json['revisionNumber'] as num?)?.toInt() ?? 1,
       reviewNotes: json['reviewNotes'] as String?,
@@ -156,6 +158,7 @@ class Course {
   final int capacity;
   final int enrolledCount;
   final int priceTwd;
+  final bool isFeatured;
   final String status;
   final int revisionNumber;
   final String? reviewNotes;

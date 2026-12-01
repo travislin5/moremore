@@ -24,7 +24,7 @@ class SeniorHomeShell extends StatefulWidget {
 class _SeniorHomeShellState extends State<SeniorHomeShell> {
   int _selectedIndex = 0;
   int _refreshSignal = 0;
-  int? _openCourseCount;
+  int _resetSignal = 0;
   String? _lastUserId;
 
   @override
@@ -57,7 +57,6 @@ class _SeniorHomeShellState extends State<SeniorHomeShell> {
     _lastUserId = nextUserId;
     if (!mounted) return;
     setState(() {
-      _openCourseCount = null;
       // When switching directly from one signed-in account to another, return to Catalog.
       if (prevUserId != null &&
           nextUserId != null &&
@@ -71,11 +70,11 @@ class _SeniorHomeShellState extends State<SeniorHomeShell> {
     setState(() => _refreshSignal++);
   }
 
-  String _timeGreeting() {
-    final hour = DateTime.now().hour;
-    if (hour >= 5 && hour < 12) return '早安';
-    if (hour >= 12 && hour < 18) return '午安';
-    return '晚安';
+  void _goToDefaultHome() {
+    setState(() {
+      _selectedIndex = 0;
+      _resetSignal++;
+    });
   }
 
   Future<void> _openLogin({String? promptMessage}) async {
@@ -282,20 +281,12 @@ class _SeniorHomeShellState extends State<SeniorHomeShell> {
   @override
   Widget build(BuildContext context) {
     final user = widget.auth.user;
-    final greeting = _timeGreeting();
-    final headlineText = _selectedIndex == 0
-        ? (user != null ? '$greeting，${user.displayName}' : '$greeting，歡迎來上課')
-        : '我的課程';
-    final subtitleText = _selectedIndex == 0
-        ? (_openCourseCount != null
-            ? '目前有 $_openCourseCount 堂精選課程開放報名'
-            : '挑選喜歡的社區好課，輕鬆一鍵報名')
-        : '查看即將上課時間與學習紀錄';
+    final isWide = MediaQuery.sizeOf(context).width >= 840;
 
     return Scaffold(
       body: Column(
         children: [
-          // Clean, bright editorial header
+          // Slim pinned top navigation bar (~62px) so almost the entire screen scrolls!
           Container(
             width: double.infinity,
             decoration: const BoxDecoration(
@@ -308,85 +299,74 @@ class _SeniorHomeShellState extends State<SeniorHomeShell> {
               bottom: false,
               child: Center(
                 child: ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 720),
+                  constraints: BoxConstraints(maxWidth: isWide ? 1080 : 720),
                   child: Padding(
-                    padding: const EdgeInsets.fromLTRB(20, 14, 20, 18),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 20,
+                      vertical: 11,
+                    ),
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.center,
                       children: [
-                        Row(
-                          crossAxisAlignment: CrossAxisAlignment.center,
-                          children: [
-                            Container(
-                              padding: const EdgeInsets.all(7),
-                              decoration: BoxDecoration(
-                                color: SeniorTheme.primary,
-                                borderRadius: BorderRadius.circular(11),
-                              ),
-                              child: const Icon(
-                                Icons.wb_sunny_rounded,
-                                size: 20,
-                                color: Colors.white,
-                              ),
-                            ),
-                            const SizedBox(width: 9),
-                            const Expanded(
-                              child: Text(
-                                '樂齡學堂',
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: TextStyle(
-                                  fontSize: 20,
-                                  fontWeight: FontWeight.w900,
-                                  color: SeniorTheme.ink,
-                                  letterSpacing: 0.4,
-                                ),
-                              ),
-                            ),
-                            const SizedBox(width: 8),
-                            _HeaderPillButton(
-                              icon: Icons.format_size_rounded,
-                              label: '字體',
-                              onTap: () => showFontSizeSheet(
-                                context,
-                                widget.fontScale,
+                        if (isWide) ...[
+                          _BrandHomeButton(onTap: _goToDefaultHome),
+                          const SizedBox(width: 28),
+                          _TopNavTabButton(
+                            icon: Icons.explore_rounded,
+                            label: '找課程',
+                            selected: _selectedIndex == 0,
+                            onTap: () {
+                              if (_selectedIndex == 0) {
+                                _goToDefaultHome();
+                              } else {
+                                setState(() => _selectedIndex = 0);
+                                _triggerRefresh();
+                              }
+                            },
+                          ),
+                          const SizedBox(width: 8),
+                          _TopNavTabButton(
+                            icon: Icons.event_note_rounded,
+                            label: '我的課',
+                            selected: _selectedIndex == 1,
+                            onTap: () {
+                              setState(() => _selectedIndex = 1);
+                              _triggerRefresh();
+                            },
+                          ),
+                          const Spacer(),
+                        ] else
+                          Expanded(
+                            child: Align(
+                              alignment: Alignment.centerLeft,
+                              child: _BrandHomeButton(
+                                onTap: _goToDefaultHome,
+                                constrainText: true,
                               ),
                             ),
-                            const SizedBox(width: 8),
-                            if (user == null)
-                              _HeaderPillButton(
-                                icon: Icons.person_outline_rounded,
-                                label: '登入',
-                                primary: true,
-                                onTap: () => _openLogin(),
-                              )
-                            else
-                              _LoggedInAccountChip(
-                                user: user,
-                                onTap: () => _openAccountSheet(user),
-                              ),
-                          ],
-                        ),
-                        const SizedBox(height: 18),
-                        Text(
-                          headlineText,
-                          style: const TextStyle(
-                            fontSize: 28,
-                            fontWeight: FontWeight.w900,
-                            color: SeniorTheme.ink,
-                            height: 1.25,
+                          ),
+                        const SizedBox(width: 8),
+                        _HeaderPillButton(
+                          icon: Icons.format_size_rounded,
+                          label: '字體',
+                          onTap: () => showFontSizeSheet(
+                            context,
+                            widget.fontScale,
                           ),
                         ),
-                        const SizedBox(height: 6),
-                        Text(
-                          subtitleText,
-                          style: const TextStyle(
-                            fontSize: 18,
-                            fontWeight: FontWeight.w500,
-                            color: SeniorTheme.inkSecondary,
-                            height: 1.35,
+                        const SizedBox(width: 8),
+                        if (user == null)
+                          _HeaderPillButton(
+                            icon: Icons.person_outline_rounded,
+                            label: '登入',
+                            primary: true,
+                            onTap: () => _openLogin(),
+                          )
+                        else
+                          _LoggedInAccountChip(
+                            user: user,
+                            onTap: () => _openAccountSheet(user),
                           ),
-                        ),
                       ],
                     ),
                   ),
@@ -395,61 +375,162 @@ class _SeniorHomeShellState extends State<SeniorHomeShell> {
             ),
           ),
           Expanded(
-            child: Center(
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 720),
-                child: IndexedStack(
-                  index: _selectedIndex,
-                  children: [
-                    SeniorCatalogScreen(
-                      auth: widget.auth,
-                      refreshSignal: _refreshSignal,
-                      onEnrollmentChanged: _triggerRefresh,
-                      onCourseCountChanged: (count) {
-                        if (_openCourseCount != count && mounted) {
-                          setState(() => _openCourseCount = count);
-                        }
-                      },
-                    ),
-                    SeniorScheduleScreen(
-                      auth: widget.auth,
-                      refreshSignal: _refreshSignal,
-                      onEnrollmentChanged: _triggerRefresh,
-                      onRequestLogin: () => _openLogin(
-                        promptMessage: '請先登入，查看已報名的課',
-                      ),
-                    ),
-                  ],
+            child: IndexedStack(
+              index: _selectedIndex,
+              children: [
+                SeniorCatalogScreen(
+                  auth: widget.auth,
+                  refreshSignal: _refreshSignal,
+                  resetSignal: _resetSignal,
+                  onEnrollmentChanged: _triggerRefresh,
                 ),
-              ),
+                SeniorScheduleScreen(
+                  auth: widget.auth,
+                  refreshSignal: _refreshSignal,
+                  onEnrollmentChanged: _triggerRefresh,
+                  onRequestLogin: () => _openLogin(
+                    promptMessage: '請先登入，查看已報名的課',
+                  ),
+                ),
+              ],
             ),
           ),
         ],
       ),
-      bottomNavigationBar: Container(
-        decoration: const BoxDecoration(
-          border: Border(
-            top: BorderSide(color: SeniorTheme.border, width: 1),
+      bottomNavigationBar: isWide
+          ? null
+          : Container(
+              decoration: const BoxDecoration(
+                border: Border(
+                  top: BorderSide(color: SeniorTheme.border, width: 1),
+                ),
+              ),
+              child: NavigationBar(
+                selectedIndex: _selectedIndex,
+                onDestinationSelected: (index) {
+                  if (index == 0 && _selectedIndex == 0) {
+                    _goToDefaultHome();
+                    return;
+                  }
+                  setState(() => _selectedIndex = index);
+                  _triggerRefresh();
+                },
+                destinations: const [
+                  NavigationDestination(
+                    icon: Icon(Icons.explore_outlined),
+                    selectedIcon: Icon(Icons.explore_rounded),
+                    label: '找課程',
+                  ),
+                  NavigationDestination(
+                    icon: Icon(Icons.event_note_outlined),
+                    selectedIcon: Icon(Icons.event_note_rounded),
+                    label: '我的課',
+                  ),
+                ],
+              ),
+            ),
+    );
+  }
+}
+
+class _BrandHomeButton extends StatelessWidget {
+  const _BrandHomeButton({
+    required this.onTap,
+    this.constrainText = false,
+  });
+
+  final VoidCallback onTap;
+  final bool constrainText;
+
+  @override
+  Widget build(BuildContext context) {
+    const titleText = Text(
+      '樂齡學堂',
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+      style: TextStyle(
+        fontSize: 19.5,
+        fontWeight: FontWeight.w700,
+        color: SeniorTheme.ink,
+        letterSpacing: 0.6,
+      ),
+    );
+
+    return Material(
+      color: Colors.transparent,
+      borderRadius: BorderRadius.circular(12),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(12),
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 3),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                padding: const EdgeInsets.all(7),
+                decoration: BoxDecoration(
+                  color: SeniorTheme.primary,
+                  borderRadius: BorderRadius.circular(11),
+                ),
+                child: const Icon(
+                  Icons.wb_sunny_rounded,
+                  size: 20,
+                  color: Colors.white,
+                ),
+              ),
+              const SizedBox(width: 9),
+              if (constrainText) const Flexible(child: titleText) else titleText,
+            ],
           ),
         ),
-        child: NavigationBar(
-          selectedIndex: _selectedIndex,
-          onDestinationSelected: (index) {
-            setState(() => _selectedIndex = index);
-            _triggerRefresh();
-          },
-          destinations: const [
-            NavigationDestination(
-              icon: Icon(Icons.explore_outlined),
-              selectedIcon: Icon(Icons.explore_rounded),
-              label: '找課程',
-            ),
-            NavigationDestination(
-              icon: Icon(Icons.event_note_outlined),
-              selectedIcon: Icon(Icons.event_note_rounded),
-              label: '我的課',
-            ),
-          ],
+      ),
+    );
+  }
+}
+
+class _TopNavTabButton extends StatelessWidget {
+  const _TopNavTabButton({
+    required this.icon,
+    required this.label,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final IconData icon;
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: selected ? SeniorTheme.primarySoft : Colors.transparent,
+      borderRadius: BorderRadius.circular(12),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(12),
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(
+                icon,
+                size: 20,
+                color: selected ? SeniorTheme.primary : SeniorTheme.inkSecondary,
+              ),
+              const SizedBox(width: 6),
+              Text(
+                label,
+                style: TextStyle(
+                  fontSize: 16.5,
+                  fontWeight: selected ? FontWeight.w800 : FontWeight.w600,
+                  color: selected ? SeniorTheme.primary : SeniorTheme.inkSecondary,
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );

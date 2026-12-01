@@ -14,6 +14,11 @@ Future<Response> onRequest(RequestContext context, String id) {
       case HttpMethod.get:
         final authUser = context.read<AuthUser?>();
         final course = await service.getCourseById(id, userId: authUser?.id);
+        final isAdmin = authUser?.isVendorAdmin ?? false;
+        final isEnrolled = course.myEnrollmentStatus == 'confirmed';
+        if (!isAdmin && course.status != 'published' && !isEnrolled) {
+          return jsonError(HttpStatus.notFound, '找不到此課程或課程尚未公開。');
+        }
         return jsonOk(course.toJson());
 
       case HttpMethod.put:

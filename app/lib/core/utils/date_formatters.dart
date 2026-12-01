@@ -40,7 +40,10 @@ class DateFormatters {
     if (!course.isRecurring) return null;
     final startLocal = course.startTime.toLocal();
     final startStr = DateFormat('yyyy/MM/dd').format(startLocal);
-    final endStr = (course.seriesEndDate ?? '').replaceAll('-', '/');
+    final endStr = (course.seriesEndDate ?? '').trim().replaceAll('-', '/');
+    if (endStr.isEmpty) {
+      return '$startStr 起（共 ${course.totalSessions} 堂）';
+    }
     return '$startStr – $endStr（共 ${course.totalSessions} 堂）';
   }
 

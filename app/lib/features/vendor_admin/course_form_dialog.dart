@@ -40,6 +40,7 @@ class _CourseFormDialogState extends State<CourseFormDialog> {
 
   late String _category;
   late bool _isOnline;
+  late bool _isFeatured;
   late String _status;
   late String _scheduleType; // single | recurring
   late Set<int> _recurrenceDays; // 1=Mon..7=Sun
@@ -70,6 +71,7 @@ class _CourseFormDialogState extends State<CourseFormDialog> {
         ? e.category
         : _categories.first;
     _isOnline = e?.isOnline ?? false;
+    _isFeatured = e?.isFeatured ?? false;
     // Editing a `needs_revision` course automatically resubmits it to `pending_review`.
     _status = (e == null || e.isNeedsRevision) ? 'pending_review' : e.status;
     _scheduleType = e?.scheduleType ?? 'single';
@@ -440,6 +442,7 @@ class _CourseFormDialogState extends State<CourseFormDialog> {
       },
       'capacity': int.parse(_capacityCtrl.text.trim()),
       'priceTwd': int.parse(_priceCtrl.text.trim()),
+      'isFeatured': _isFeatured,
       'status': _status,
     };
 
@@ -947,6 +950,13 @@ class _CourseFormDialogState extends State<CourseFormDialog> {
                   title: const Text('此課程為線上課程'),
                   value: _isOnline,
                   onChanged: (v) => setState(() => _isOnline = v),
+                ),
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('設為首頁精選推薦 ⭐'),
+                  subtitle: const Text('開啟後將優先置頂顯示於首頁「為您推薦」'),
+                  value: _isFeatured,
+                  onChanged: (v) => setState(() => _isFeatured = v),
                 ),
                 TextFormField(
                   controller: _locationCtrl,
