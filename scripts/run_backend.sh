@@ -3,16 +3,29 @@ set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 BACKEND_DIR="$ROOT_DIR/backend"
-export PATH="$HOME/.pub-cache/bin:$PATH"
 
-if ! command -v dart >/dev/null 2>&1; then
-  echo "Error: Dart SDK is not installed or not in PATH."
+# Auto-detect Java 21 JDK on Mac (Temurin / Adoptium / Homebrew OpenJDK)
+if [[ -x "/usr/libexec/java_home" ]] && /usr/libexec/java_home -v 21 >/dev/null 2>&1; then
+  export JAVA_HOME="$(/usr/libexec/java_home -v 21)"
+  export PATH="$JAVA_HOME/bin:$PATH"
+elif [[ -d "/opt/homebrew/opt/openjdk@21/bin" ]]; then
+  export JAVA_HOME="/opt/homebrew/opt/openjdk@21/libexec/openjdk.jdk/Contents/Home"
+  export PATH="/opt/homebrew/opt/openjdk@21/bin:$PATH"
+elif [[ -d "/usr/local/opt/openjdk@21/bin" ]]; then
+  export JAVA_HOME="/usr/local/opt/openjdk@21/libexec/openjdk.jdk/Contents/Home"
+  export PATH="/usr/local/opt/openjdk@21/bin:$PATH"
+fi
+
+if ! java -version >/dev/null 2>&1; then
+  echo "Error: Java 21 JDK is not installed."
+  echo "Run: brew install --cask temurin@21"
   exit 1
 fi
 
-if ! command -v dart_frog >/dev/null 2>&1; then
-  echo "Installing dart_frog_cli..."
-  dart pub global activate dart_frog_cli
+if ! command -v mvn >/dev/null 2>&1; then
+  echo "Error: Maven (mvn) is not installed."
+  echo "Run: brew install --ignore-dependencies maven"
+  exit 1
 fi
 
 if [[ ! -f "$BACKEND_DIR/.env" ]]; then
@@ -33,9 +46,6 @@ if [[ -n "$DB_HOST" ]] && command -v nc >/dev/null 2>&1; then
   fi
 fi
 
-echo "Syncing backend dependencies..."
+echo "Starting Spring Boot API on http://localhost:8080 ..."
 cd "$BACKEND_DIR"
-dart pub get
-
-echo "Starting Dart Frog API on http://localhost:8080 ..."
-dart_frog dev
+mvn spring-boot:run

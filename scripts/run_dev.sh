@@ -8,12 +8,22 @@ BACKEND_LOG="/tmp/senior_course_backend.log"
 BACKEND_PID=""
 STARTED_BACKEND=0
 
-export PATH="$HOME/.pub-cache/bin:$PATH"
+# Auto-detect Java 21 JDK on Mac (Temurin / Adoptium / Homebrew OpenJDK)
+if [[ -x "/usr/libexec/java_home" ]] && /usr/libexec/java_home -v 21 >/dev/null 2>&1; then
+  export JAVA_HOME="$(/usr/libexec/java_home -v 21)"
+  export PATH="$JAVA_HOME/bin:$PATH"
+elif [[ -d "/opt/homebrew/opt/openjdk@21/bin" ]]; then
+  export JAVA_HOME="/opt/homebrew/opt/openjdk@21/libexec/openjdk.jdk/Contents/Home"
+  export PATH="/opt/homebrew/opt/openjdk@21/bin:$PATH"
+elif [[ -d "/usr/local/opt/openjdk@21/bin" ]]; then
+  export JAVA_HOME="/usr/local/opt/openjdk@21/libexec/openjdk.jdk/Contents/Home"
+  export PATH="/usr/local/opt/openjdk@21/bin:$PATH"
+fi
 
 cleanup() {
   if [[ "$STARTED_BACKEND" -eq 1 ]]; then
     echo ""
-    echo "Stopping backend server..."
+    echo "Stopping Spring Boot backend..."
     if [[ -n "$BACKEND_PID" ]] && kill -0 "$BACKEND_PID" 2>/dev/null; then
       pkill -P "$BACKEND_PID" 2>/dev/null || true
       kill "$BACKEND_PID" 2>/dev/null || true
@@ -33,14 +43,14 @@ if ! command -v flutter >/dev/null 2>&1; then
   exit 1
 fi
 
-if ! command -v dart >/dev/null 2>&1; then
-  echo "Error: Dart is not installed or not in PATH."
+if ! java -version >/dev/null 2>&1; then
+  echo "Error: Java 21 JDK is not installed. Run: brew install openjdk@21"
   exit 1
 fi
 
-if ! command -v dart_frog >/dev/null 2>&1; then
-  echo "Installing dart_frog_cli..."
-  dart pub global activate dart_frog_cli
+if ! command -v mvn >/dev/null 2>&1; then
+  echo "Error: Maven (mvn) is not installed. Run: brew install maven"
+  exit 1
 fi
 
 if [[ ! -f "$BACKEND_DIR/.env" ]]; then
@@ -49,34 +59,26 @@ if [[ ! -f "$BACKEND_DIR/.env" ]]; then
   exit 1
 fi
 
-echo "[1/3] Syncing backend dependencies..."
-(cd "$BACKEND_DIR" && dart pub get >/dev/null)
-
-echo "[2/3] Syncing Flutter dependencies..."
+echo "[1/2] Syncing Flutter dependencies..."
 (cd "$APP_DIR" && flutter pub get >/dev/null)
 
 if command -v lsof >/dev/null 2>&1 && lsof -iTCP:8080 -sTCP:LISTEN -t >/dev/null 2>&1; then
-  echo "[3/3] Port 8080 already listening — reusing running backend."
+  echo "[2/2] Port 8080 already listening — reusing running backend."
 else
-  echo "[3/3] Starting Dart Frog backend on http://localhost:8080 ..."
+  echo "[2/2] Starting Spring Boot backend on http://localhost:8080 ..."
   : > "$BACKEND_LOG"
   STARTED_BACKEND=1
-  # Allocate a pseudo-TTY via `script` so dart_frog dev's stdin.echoMode check succeeds in background.
-  if [[ "$(uname -s)" == "Darwin" ]]; then
-    (cd "$BACKEND_DIR" && sleep 86400 | script -q /dev/null dart_frog dev >"$BACKEND_LOG" 2>&1) &
-  else
-    (cd "$BACKEND_DIR" && sleep 86400 | script -q -c "dart_frog dev" /dev/null >"$BACKEND_LOG" 2>&1) &
-  fi
+  (cd "$BACKEND_DIR" && mvn -q spring-boot:run >"$BACKEND_LOG" 2>&1) &
   BACKEND_PID=$!
 
   READY=0
-  for _ in $(seq 1 30); do
+  for _ in $(seq 1 60); do
     if ! kill -0 "$BACKEND_PID" 2>/dev/null; then
-      echo "Backend exited unexpectedly. Recent logs ($BACKEND_LOG):"
-      tail -n 25 "$BACKEND_LOG" || true
+      echo "Spring Boot exited unexpectedly. Recent logs ($BACKEND_LOG):"
+      tail -n 30 "$BACKEND_LOG" || true
       exit 1
     fi
-    if curl -fsS http://localhost:8080/api/v1/courses >/dev/null 2>&1; then
+    if curl -fsS http://localhost:8080/api/v1/health >/dev/null 2>&1; then
       READY=1
       break
     fi
@@ -84,10 +86,10 @@ else
   done
 
   if [[ "$READY" -eq 1 ]]; then
-    echo "Backend is live! (Logs: $BACKEND_LOG)"
+    echo "Spring Boot API is live! (Logs: $BACKEND_LOG)"
   else
-    echo "Backend still warming up. Recent logs ($BACKEND_LOG):"
-    tail -n 15 "$BACKEND_LOG" || true
+    echo "Backend still warming up (first Maven run downloads dependencies). Recent logs ($BACKEND_LOG):"
+    tail -n 20 "$BACKEND_LOG" || true
   fi
 fi
 

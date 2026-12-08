@@ -3,7 +3,18 @@ set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 BACKEND_DIR="$ROOT_DIR/backend"
-export PATH="$HOME/.pub-cache/bin:/opt/homebrew/bin:/usr/local/bin:$PATH"
+export PATH="/opt/homebrew/bin:/usr/local/bin:$PATH"
+
+if [[ -d "/opt/homebrew/opt/openjdk@21/bin" ]]; then
+  export JAVA_HOME="/opt/homebrew/opt/openjdk@21/libexec/openjdk.jdk/Contents/Home"
+  export PATH="/opt/homebrew/opt/openjdk@21/bin:$PATH"
+elif [[ -d "/usr/local/opt/openjdk@21/bin" ]]; then
+  export JAVA_HOME="/usr/local/opt/openjdk@21/libexec/openjdk.jdk/Contents/Home"
+  export PATH="/usr/local/opt/openjdk@21/bin:$PATH"
+elif [[ -x "/usr/libexec/java_home" ]] && /usr/libexec/java_home -v 21 >/dev/null 2>&1; then
+  export JAVA_HOME="$(/usr/libexec/java_home -v 21)"
+  export PATH="$JAVA_HOME/bin:$PATH"
+fi
 
 IS_MAC=0
 [[ "$(uname -s)" == "Darwin" ]] && IS_MAC=1
@@ -30,18 +41,16 @@ if command -v git >/dev/null 2>&1; then
 else
   echo "  [MISSING] git"
   MISSING_REQUIRED=1
-  if [[ "$IS_MAC" -eq 1 ]]; then
-    echo "    -> Run: xcode-select --install"
-  fi
+  [[ "$IS_MAC" -eq 1 ]] && echo "    -> Run: xcode-select --install"
 fi
 
-# 2. Flutter (includes Dart SDK)
+# 2. Flutter
 if command -v flutter >/dev/null 2>&1; then
   echo "  [OK] flutter ($(command -v flutter))"
 else
-  echo "  [MISSING] flutter (includes Dart SDK)"
+  echo "  [MISSING] flutter"
   if [[ "$IS_MAC" -eq 1 ]] && command -v brew >/dev/null 2>&1; then
-    if ask_install "Install Flutter now via Homebrew (brew install --cask flutter)?"; then
+    if ask_install "Install Flutter via Homebrew (brew install --cask flutter)?"; then
       brew install --cask flutter
       echo "  [OK] Flutter installed!"
     else
@@ -54,35 +63,46 @@ else
   fi
 fi
 
-# 3. Dart
-if command -v dart >/dev/null 2>&1; then
-  echo "  [OK] dart ($(command -v dart))"
+# 3. Java 21 JDK
+if java -version >/dev/null 2>&1; then
+  JAVA_VER=$(java -version 2>&1 | head -n 1)
+  echo "  [OK] java ($JAVA_VER)"
 else
-  echo "  [MISSING] dart (bundled with Flutter)"
-  MISSING_REQUIRED=1
-fi
-
-# 4. Dart Frog CLI
-if command -v dart_frog >/dev/null 2>&1; then
-  echo "  [OK] dart_frog ($(command -v dart_frog))"
-else
-  echo "  [MISSING] dart_frog CLI"
-  if command -v dart >/dev/null 2>&1; then
-    if ask_install "Install dart_frog CLI now (dart pub global activate dart_frog_cli)?"; then
-      dart pub global activate dart_frog_cli
-      echo "  [OK] dart_frog CLI installed!"
-      echo "    -> Tip: Add 'export PATH=\"\$HOME/.pub-cache/bin:\$PATH\"' to ~/.zshrc"
+  echo "  [MISSING] Java 21 JDK (required for Spring Boot backend)"
+  if [[ "$IS_MAC" -eq 1 ]] && command -v brew >/dev/null 2>&1; then
+    if ask_install "Install Temurin Java 21 binary via Homebrew (brew install --cask temurin@21)?"; then
+      brew install --cask temurin@21
+      echo "  [OK] Temurin Java 21 installed!"
     else
       MISSING_REQUIRED=1
-      echo "    -> Install later: dart pub global activate dart_frog_cli"
+      echo "    -> Install later: brew install --cask temurin@21"
     fi
   else
     MISSING_REQUIRED=1
-    echo "    -> Install Flutter/Dart first, then run: dart pub global activate dart_frog_cli"
+    echo "    -> Install Java 21 JDK: https://adoptium.net/"
   fi
 fi
 
-# 5. Tailscale (for shared N100 MySQL)
+# 4. Maven
+if command -v mvn >/dev/null 2>&1; then
+  echo "  [OK] mvn ($(command -v mvn))"
+else
+  echo "  [MISSING] Maven (mvn, required for Spring Boot backend)"
+  if [[ "$IS_MAC" -eq 1 ]] && command -v brew >/dev/null 2>&1; then
+    if ask_install "Install Maven via Homebrew (brew install --ignore-dependencies maven)?"; then
+      brew install --ignore-dependencies maven
+      echo "  [OK] Maven installed!"
+    else
+      MISSING_REQUIRED=1
+      echo "    -> Install later: brew install --ignore-dependencies maven"
+    fi
+  else
+    MISSING_REQUIRED=1
+    echo "    -> Install Maven: https://maven.apache.org/install.html"
+  fi
+fi
+
+# 5. Tailscale
 HAS_TAILSCALE=0
 if command -v tailscale >/dev/null 2>&1 || [[ -d "/Applications/Tailscale.app" ]]; then
   HAS_TAILSCALE=1
@@ -90,22 +110,22 @@ if command -v tailscale >/dev/null 2>&1 || [[ -d "/Applications/Tailscale.app" ]
 else
   echo "  [MISSING] Tailscale (needed to reach shared N100 MySQL)"
   if [[ "$IS_MAC" -eq 1 ]] && command -v brew >/dev/null 2>&1; then
-    if ask_install "Install Tailscale app now via Homebrew (brew install --cask tailscale)?"; then
+    if ask_install "Install Tailscale via Homebrew (brew install --cask tailscale)?"; then
       brew install --cask tailscale
-      echo "  [OK] Tailscale installed! Open Tailscale from Applications and accept the share link."
+      echo "  [OK] Tailscale installed! Open Tailscale from Applications."
     else
-      echo "    -> Install later: https://tailscale.com/download/mac (or brew install --cask tailscale)"
+      echo "    -> Install later: https://tailscale.com/download/mac"
     fi
   else
     echo "    -> Install Tailscale: https://tailscale.com/download"
   fi
 fi
 
-# 6. Docker (optional — only needed for local 'make db')
+# 6. Docker (optional)
 if command -v docker >/dev/null 2>&1; then
   echo "  [OK] docker ($(command -v docker))"
 else
-  echo "  [INFO] docker not installed (optional — only needed if running local 'make db')"
+  echo "  [INFO] docker not installed (optional — only needed for local 'make db')"
 fi
 
 # 7. backend/.env + DB reachability
@@ -121,17 +141,16 @@ if [[ -f "$BACKEND_DIR/.env" ]]; then
       MISSING_REQUIRED=1
       echo "  [WARN] Cannot reach MySQL at $DB_HOST:$DB_PORT"
       if [[ "$HAS_TAILSCALE" -eq 1 ]]; then
-        echo "    -> Open Tailscale and make sure it is connected (or run 'make db' for local MySQL)."
+        echo "    -> Open Tailscale and connect (or run 'make db' for local MySQL)."
       else
-        echo "    -> Install & connect Tailscale to reach $DB_HOST, or run 'make db' for local MySQL."
+        echo "    -> Install & connect Tailscale, or run 'make db' for local MySQL."
       fi
     fi
   fi
 else
   MISSING_REQUIRED=1
   echo "  [MISSING] backend/.env"
-  echo "    -> Ask your teammate for the shared backend/.env file and place it at:"
-  echo "       $BACKEND_DIR/.env"
+  echo "    -> Place shared backend/.env at $BACKEND_DIR/.env"
 fi
 
 echo "  [INFO] Current git branch: $(git -C "$ROOT_DIR" rev-parse --abbrev-ref HEAD)"

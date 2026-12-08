@@ -3,22 +3,23 @@
 ## 1. Project Overview & Lean Philosophy
 This repository implements a lean MVP course platform for **senior citizens (樂齡長輩)** and a single **vendor admin portal** (us).
 
-- **Database Host (Intel N100 Mini PC)**: Runs MySQL 8.0 in Docker with persistent volume `mysql_data`, exposed over LAN on port `3306`.
-- **Development Laptop (macOS / Windows)**: Runs the **Dart Frog** REST API locally (`dart_frog dev`) pointing at the N100 LAN IP, and the **Flutter** multi-platform app (Mobile = Senior Learner, Web = Vendor Admin).
-- **Keep It Lean**: No Nginx, no reverse proxies, no Kubernetes, no premature microservices or deployment pipelines. Favor clarity, reliability, and low operational overhead.
+- **Database Host (Intel N100 Mini PC)**: Runs MySQL 8.0 in Docker with persistent volume `mysql_data`, accessed securely over Tailscale (`100.94.3.39:3306`) or locally via `make db`.
+- **Development Laptop (macOS)**: Runs the **Spring Boot 3 (Java 21)** REST API locally (`make backend` / `mvn spring-boot:run` on `:8080`) and the **Flutter** app (`make app` on `:3000`, or both together via `make dev`).
+- **Production Edge (future)**: Add **Nginx** (or Cloudflare Tunnel/Pages) in front of compiled `flutter build web` + Spring Boot `:8080` only when deploying to public users. Keep local dev lean — no reverse proxies or Kubernetes locally.
 
 ---
 
 ## 2. Repository Structure
-- `database/` — N100 MySQL 8.0 Docker Compose, `schema.sql`, and Traditional Chinese `seed.sql`.
-- `backend/` — Dart Frog REST API (`/api/v1/*`) using `mysql_client` and JWT auth.
-- `app/` — Flutter app (Material 3) serving Seniors on `/` (Mobile & Web, guest-browsing first) and Vendor Admin on `/#/admin` (Web).
+- `database/` — MySQL 8.0 Docker Compose, `schema.sql`, migrations (`001`–`015`), `seed.sql`, and `seed_test_cases.sql`.
+- `backend/` — Spring Boot 3.3 (Java 21 + Maven) REST API (`/api/v1/*`) using JDBC (`NamedParameterJdbcTemplate` + `mysql-connector-j`), `dotenv-java`, and HS256 JWT (`jjwt`).
+- `app/` — Flutter app (Material 3, `Noto Sans TC`) serving Seniors on `/` and `/#/courses/:id` (mobile-first responsive Web & Mobile) and Vendor Admin on `/#/admin`.
+- `Makefile` & `scripts/` — 1-command local launcher (`make dev`, `make app`, `make backend`, `make db`, `make doctor`).
 
 ---
 
 ## 3. Database Rules (MySQL 8.0 on N100)
 - **Charset**: Always use `utf8mb4` / `utf8mb4_unicode_ci` for full Traditional Chinese & emoji support.
-- **Driver**: Use `mysql_client` (never `mysql1`, which is unmaintained and breaks on MySQL 8 `caching_sha2_password`).
+- **Driver**: Use `mysql-connector-j` via Spring Boot JDBC (`NamedParameterJdbcTemplate`) with `connectionTimeZone=UTC&forceConnectionTimeZoneToSession=true&allowPublicKeyRetrieval=true&sslMode=PREFERRED`.
 - **Timestamps**: Store all `DATETIME` values in **UTC**. Convert to local timezone (`Asia/Taipei`) in the Flutter UI.
 - **Transactional Enrollment Integrity**:
   - Enrollment and unenrollment MUST execute inside a single DB transaction using `SELECT ... FOR UPDATE` on the target `courses` row to prevent overbooking, updating `enrollments` (including `cancelled_at` and `attendance_status`) and appending an immutable record to `enrollment_events`.
@@ -35,14 +36,14 @@ This repository implements a lean MVP course platform for **senior citizens (樂
 
 ---
 
-## 4. Backend Rules (Dart Frog)
-- **CORS**: Keep CORS headers and `OPTIONS` preflight handling active in root `_middleware.dart` so Flutter Web (`localhost:<random>`) can call Dart Frog (`localhost:8080`).
+## 4. Backend Rules (Spring Boot 3 / Java 21)
+- **CORS**: Keep CORS configuration active in `CorsConfig.java` so Flutter Web (`localhost:3000`) can call Spring Boot (`localhost:8080`).
 - **Auth & Roles**:
-  - Both `/api/v1/auth/google` and `/api/v1/auth/dev-login` issue a signed JWT containing `sub` (user ID), `role` (`user` | `vendor_admin`), and `email`.
-  - Vendor-only mutations (`POST/PUT/DELETE /api/v1/courses`) and roster access (`GET /api/v1/courses/:id/roster`) MUST enforce `role == 'vendor_admin'`.
-  - Prefer `GET /api/v1/me/enrollments` for authenticated learners (`GET /api/v1/users/:userId/enrollments` is also allowed only for self or `vendor_admin`).
-- **Health Check**: Keep `GET /api/v1/health` running `SELECT 1` against MySQL for quick LAN troubleshooting.
-- **Response Format**: Return consistent JSON (`{ "data": ... }` or `{ "error": "..." }`) with appropriate HTTP status codes (`200`, `201`, `400`, `401`, `403`, `404`, `409`, `500`).
+  - `/api/v1/auth/google`, `/api/v1/auth/line`, and `/api/v1/auth/dev-login` issue HS256 JWTs (`JwtService.java`) containing `sub` (user ID), `role` (`user` | `vendor_admin`), and `email`, verified by `JwtAuthFilter.java`.
+  - Vendor-only mutations (`POST/PUT/DELETE /api/v1/courses`, `verify`, `sessions`, `attendance`) and roster/history access MUST enforce `AuthContext.requireVendorAdmin(request)`.
+  - Prefer `GET /api/v1/me/enrollments` for authenticated learners (`GET /api/v1/users/{userId}/enrollments` is also allowed only for self or `vendor_admin`).
+- **Health Check**: Keep `GET /api/v1/health` running `SELECT 1` against MySQL for quick connectivity checks.
+- **Response Format**: Return consistent JSON (`{ "data": ... }` or `{ "error": "..." }`) via `ApiResponse` and `GlobalExceptionHandler` with appropriate HTTP status codes (`200`, `201`, `400`, `401`, `403`, `404`, `409`, `500`, `503`).
 
 ---
 
@@ -64,5 +65,5 @@ All UI copy for the Senior Learner experience is in **Traditional Chinese (繁�
 
 ## 6. Git & Cross-Platform Hygiene
 - **Never commit `.env` files** or credentials. Update `.env.example` whenever adding a new environment variable.
-- **Commit `pubspec.lock`** in both `backend/` and `app/` for reproducible builds across macOS and Windows.
+- **Commit `app/pubspec.lock` and `backend/pom.xml`** for reproducible builds across machines.
 - Respect `.gitattributes` so `.sh`, `.sql`, and `.yml` files always keep `LF` line endings for the Linux N100 host.

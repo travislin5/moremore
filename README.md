@@ -1,33 +1,64 @@
 # 樂齡學堂 MVP (Senior Course Platform)
 
-A lean course registration platform built for **Taiwan senior citizens (樂齡長輩)** and a **vendor admin portal**, powered by **Flutter** (`app/`), **Dart Frog** (`backend/`), and **MySQL 8.0** (`database/`).
+A lean course registration platform built for **Taiwan senior citizens (樂齡長輩)** and a **vendor admin portal**, powered by **Flutter** (`app/`), **Spring Boot 3 (Java 21)** (`backend/`), and **MySQL 8.0** (`database/`).
 
 ---
 
-## Architecture
+## Tech Stack & Architecture
 
+| Layer | Technology | Folder | Role |
+|---|---|---|---|
+| **Frontend** | Flutter (Material 3, `Noto Sans TC`) | `app/` | Mobile-first Senior catalog (`/`), direct course links (`/#/courses/:id`), and Vendor Admin portal (`/#/admin`). Calls backend via [api_client.dart](app/lib/core/api/api_client.dart). |
+| **Backend API** | Spring Boot 3.3 (Java 21, Maven) | `backend/` | REST API (`/api/v1/*`), JWT auth (`JwtAuthFilter`), OAuth verification (Google & LINE), course ranking engine, and `@Transactional` enrollment locks. |
+| **Database** | MySQL 8.0 (`utf8mb4`, UTC) | `database/` | Persistent storage (Docker on N100 over Tailscale, or local Docker via `make db`). Accessed by Spring Boot over JDBC (`mysql-connector-j` + HikariCP). |
+| **Production Edge *(future)*** | Nginx *(not used in local dev)* | — | Reverse proxy on `:80/:443` (HTTPS): serves compiled `flutter build web` on `/` and proxies `/api/*` to Spring Boot `:8080`. |
+
+### Local Dev Architecture (Current)
 ```text
-Dev Laptop (macOS / Windows)                     MySQL 8.0 (Docker — Local or N100)
+Dev Laptop (macOS)                               MySQL 8.0 (Docker — N100 Tailscale or Local)
 ┌────────────────────────────────────┐           ┌───────────────────────────┐
-│ Flutter Web / Mobile (app/)        │           │ MySQL 8.0 Container       │
+│ Flutter Web / Mobile (app/ :3000)  │           │ MySQL 8.0 Container       │
 │  - Public Catalog: /               │           │  - Port 3306              │
-│  - Admin Portal:   /#/admin        │           │  - Volume: mysql_data     │
-│            │ HTTP REST (:8080)     │           │  - Auto-init schema/seed  │
-│            v                       │ :3306     │                           │
-│ Dart Frog API (backend/)           ├──────────>│                           │
+│  - Course Link:    /#/courses/:id  │           │  - Volume: mysql_data     │
+│  - Admin Portal:   /#/admin        │           │  - Auto-init schema/seed  │
+│            │ HTTP REST API (JSON)  │           │                           │
+│            ▼                       │ :3306     │                           │
+│ Spring Boot 3 API (backend/ :8080) ├──────────>│ (JDBC over TLS)           │
 └────────────────────────────────────┘           └───────────────────────────┘
 ```
+
+### Target Production Architecture (With Nginx)
+```text
+Senior's Phone / Browser (https://yourdomain.com)
+                     │
+                     ▼
+        [ Nginx (:80 / :443 HTTPS) ]
+          ├── /        → static Flutter Web build (`flutter build web`)
+          └── /api/*   → reverse proxy to Spring Boot (localhost:8080)
+                                        │ (JDBC :3306)
+                                        ▼
+                                  [ MySQL 8.0 ]
+```
+
+### Backend REST API Endpoints (`/api/v1`)
+| Controller | Endpoints |
+|---|---|
+| `HealthController` | `GET /api/v1/health` |
+| `AuthController` | `POST /api/v1/auth/google`, `POST /api/v1/auth/line`, `POST /api/v1/auth/dev-login` |
+| `MeController` | `POST /api/v1/me/complete-profile`, `GET /api/v1/me/enrollments`, `GET /api/v1/users/{userId}/enrollments` |
+| `CourseController` | `GET/POST /api/v1/courses`, `GET/PUT/DELETE /api/v1/courses/{id}`, `POST /api/v1/courses/{id}/verify`, `GET /api/v1/courses/{id}/history`, `PUT /api/v1/courses/{id}/sessions/{sessionId}`, `POST /api/v1/courses/{id}/enroll`, `POST /api/v1/courses/{id}/unenroll`, `GET /api/v1/courses/{id}/roster`, `POST /api/v1/courses/{id}/enrollments/{enrollmentId}/attendance` |
 
 ---
 
 ## Quick Start (1-Command Local Launcher)
 
-Once **Flutter**, **Tailscale** (connected to the shared N100 DB), and `backend/.env` are in place:
+Once **Flutter**, **Java 21 + Maven**, **Tailscale** (connected to the shared N100 DB), and `backend/.env` are in place (or let `make doctor` install them on Mac):
 
 ```bash
 git clone https://github.com/travislin5/moremore.git senior_course_platform
 cd senior_course_platform
 # Place the shared backend/.env file inside backend/
+make doctor
 make dev
 ```
 
@@ -35,11 +66,11 @@ make dev
 | Command | What It Runs |
 |---|---|
 | `make app` | Start **Frontend only** (`app/`, Flutter Web on `http://localhost:3000`) |
-| `make backend` | Start **Backend API only** (`backend/`, Dart Frog on `http://localhost:8080`) |
+| `make backend` | Start **Backend API only** (`backend/`, Spring Boot on `http://localhost:8080`) |
 | `make db` | Start **Local MySQL 8.0** (`database/`, Docker on `:3306`) |
 | `make db-stop` | Stop local Docker MySQL |
-| `make dev` | Start **Backend + Frontend** together (hot reload + clean exit) |
-| `make doctor` | Check tools, `.env` files, and database connectivity |
+| `make dev` | Start **Spring Boot + Flutter** together (hot reload + clean exit) |
+| `make doctor` | Check tools (and offer Homebrew installs on Mac), `.env` files, and DB connectivity |
 
 ---
 
@@ -61,15 +92,11 @@ All 3 folders (`app/`, `backend/`, `database/`) live on every branch so anyone c
 ## How to Clone & Run on Any Laptop (Manual Setup)
 
 ### Prerequisites
-Install these 4 tools on your laptop:
+Install these tools on your laptop (or run `make doctor` on Mac):
 1. **Git**
 2. **Docker Desktop** *(only needed if running MySQL locally instead of connecting to a shared server)*
-3. **Flutter SDK** (`>= 3.22.0`, includes Dart SDK `>= 3.3.0`)
-4. **Dart Frog CLI**:
-   ```bash
-   dart pub global activate dart_frog_cli
-   ```
-   *(Make sure `~/.pub-cache/bin` is in your `PATH`.)*
+3. **Flutter SDK** (`>= 3.22.0`)
+4. **Java 21 JDK & Maven** (`brew install --cask temurin@21 && brew install --ignore-dependencies maven`)
 
 ---
 
@@ -111,11 +138,10 @@ Edit `backend/.env`:
 - `LINE_CHANNEL_ID` & `LINE_CHANNEL_SECRET`: from LINE Developers Console (optional)
 - `ADMIN_EMAILS`: comma-separated Google emails granted `vendor_admin` access
 
-Install dependencies and run:
+Run the Spring Boot API:
 ```bash
 cd backend
-dart pub get
-dart_frog dev
+mvn spring-boot:run
 ```
 Verify it's healthy:
 ```bash
@@ -138,12 +164,12 @@ flutter run -d chrome --web-port 3000
 ---
 
 ## Key Features
-- **Public Learner Experience (`/`)**: Guest browsing first, distinct category tags, visual font-size picker (`標準` / `較大` / `最大`), 1-tap enrollment, recurring seasonal schedules with holiday/skip notices, and 2-tab 「我的課」 (`即將上課` / `歷史紀錄`).
+- **Public Learner Experience (`/` & `/#/courses/:id`)**: Guest browsing first, sticky search & category pills, smart course ranking (`為您推薦` / `近期開課` / `熱門課程` / `免費優先`), direct course links + **LINE Share**, visual font-size picker (`標準` / `較大` / `最大`), Taiwan `Noto Sans TC` typography, phone-first editorial course detail page, 1-tap enrollment, recurring schedules with start–end dates & holiday skip notices, and 2-tab 「我的課」 (`即將上課` / `歷史紀錄`).
 - **Authentication & Taiwan PDPA**: LINE Login + Google Sign-In, strict Enterprise `user_identities` (no silent account merging), 1-time contact profile completion (First/Last Name, Email, Phone), and Taiwan PDPA 第 8 條 consent notice with recorded timestamp & version.
-- **Vendor Admin Portal (`/#/admin`)**: Course upload/edit (single & weekly recurring schedules + per-date holiday/skip reasons), 3-way review workflow (`核准發布` / `退回修改` / `退件`), chronological revision history timeline, and numbered sign-up roster with attendance check-in.
+- **Vendor Admin Portal (`/#/admin`)**: Enterprise workflow tabs (`全部` / `待處理` / `進行中` / `草稿` / `已結束 / 封存`), sticky live search & attribute filters, 1-click **`⭐ 精選`** toggle & **`複製連結`**, course upload/edit (single & recurring + per-date holiday skip reasons), 3-way review workflow (`核准發布` / `退回修改` / `退件`), chronological revision history timeline, and numbered sign-up roster with attendance check-in.
 
 ---
 
 ## Security Hygiene
 - **Never commit `.env` files** (`.gitignore` excludes `.env`, `backend/.env`, `database/.env`).
-- `pubspec.lock` is committed in both `backend/` and `app/` for reproducible builds across macOS and Windows.
+- `app/pubspec.lock` and `backend/pom.xml` are committed for reproducible builds across laptops.

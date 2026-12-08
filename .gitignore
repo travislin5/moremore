@@ -31,8 +31,9 @@ coverage/
 # Keep pubspec.lock committed for reproducible app & server builds!
 !pubspec.lock
 
-# Dart Frog generated server build output
-backend/.dart_frog/
+# Spring Boot / Maven build output
+backend/target/
+backend/.mvn/timing.properties
 
 # =========================
 # Android & iOS

@@ -1,0 +1,26 @@
+server:
+  port: ${PORT:8080}
+
+spring:
+  application:
+    name: senior-course-backend
+  datasource:
+    url: jdbc:mysql://${DB_HOST:127.0.0.1}:${DB_PORT:3306}/${DB_NAME:senior_course_platform}?useUnicode=true&characterEncoding=utf8&connectionTimeZone=UTC&forceConnectionTimeZoneToSession=true&allowPublicKeyRetrieval=true&sslMode=${DB_SSL_MODE:PREFERRED}
+    username: ${DB_USER:course_app}
+    password: ${DB_PASSWORD:}
+    driver-class-name: com.mysql.cj.jdbc.Driver
+    hikari:
+      maximum-pool-size: 10
+      minimum-idle: 2
+      connection-timeout: 10000
+      idle-timeout: 300000
+  jackson:
+    serialization:
+      write-dates-as-timestamps: false
+
+app:
+  jwt-secret: ${JWT_SECRET:dev_only_secret_change_in_production_32_chars_min}
+  google-client-id: ${GOOGLE_CLIENT_ID:}
+  line-channel-id: ${LINE_CHANNEL_ID:}
+  line-channel-secret: ${LINE_CHANNEL_SECRET:}
+  admin-emails: ${ADMIN_EMAILS:}

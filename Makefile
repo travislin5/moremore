@@ -5,11 +5,11 @@ help:
 	@echo "樂齡學堂 (Senior Course Platform) - 1-Command Launcher"
 	@echo "======================================================"
 	@echo "  make app      Start Flutter Web frontend (http://localhost:3000)"
-	@echo "  make backend  Start Dart Frog API server (http://localhost:8080)"
+	@echo "  make backend  Start Spring Boot API server (http://localhost:8080)"
 	@echo "  make db       Start local MySQL 8.0 via Docker (:3306)"
 	@echo "  make db-stop  Stop local Docker MySQL"
-	@echo "  make dev      Start backend + frontend together (hot reload + clean exit)"
-	@echo "  make doctor   Check Flutter, Dart, dart_frog, Docker, .env & DB reachability"
+	@echo "  make dev      Start Spring Boot + Flutter together (clean exit)"
+	@echo "  make doctor   Check Flutter, Java 21, Maven, Docker, .env & DB"
 	@echo ""
 
 app:
